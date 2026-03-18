@@ -236,7 +236,7 @@ $ write unixodbcconfig "#ifndef HAVE_PWD_H"
 $ write unixodbcconfig " #define HAVE_PWD_H"
 $ write unixodbcconfig "#endif"
 $ write unixodbcconfig "#ifndef SIZEOF_LONG_INT"
-$ write unixodbcconfig " #define SIZEOF_LONG_INT 8"
+$ write unixodbcconfig " #define SIZEOF_LONG_INT 4"
 $ write unixodbcconfig "#endif"
 $ close unixodbcconfig
 $ if f$search("ODBCSRC:[include]config.h") .nes. "" then delete/noconfirm/nolog ODBCSRC:[include]config.h;*
