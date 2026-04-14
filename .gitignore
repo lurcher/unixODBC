@@ -30,13 +30,17 @@ autom4te.cache
 /config.log
 /config.status
 /config.sub
-/config.h.in
 /configure
 /configure.scan
 /depcomp
 /install-sh
 /missing
 /stamp-h1
+
+# Ignore generated headers
+/config.h
+/unixodbc.h
+/unixodbc_conf.h
 
 # https://www.gnu.org/software/libtool/
 

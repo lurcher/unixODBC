@@ -10,9 +10,8 @@ $ define/translation=concealed ODBCSRC "''basedir'.]"
 $!
 $ if p1 .eqs. "" then $goto ERR_NOPARAMS
 $!
-$ includes = "ODBCSRC:[include],ODBCSRC:[extras],""/ODBCSRC/libltdl"""
-$! /first_include requires CC 6.4 or later but avoids impossibly long /define qualifier
-$ CFLAGS="/names=as_is/prefix=all/include=(" + includes + ")/first_include=(ODBCSRC:[include]vmsconfig.h)
+$ includes = "ODBCSRC:[000000],ODBCSRC:[include],ODBCSRC:[extras],""/ODBCSRC/libltdl"""
+$ CFLAGS="/names=as_is/prefix=all/include=(" + includes + ")"
 $ LFLAGS="/nodebug/notrace"
 $!
 $ if p2 .eqs. "DEBUG"
@@ -196,8 +195,8 @@ $ close version
 $ delete/noconfirm/nolog version.tmp;*
 $ versionstring = f$element(1, "=", f$edit(versionline, "COLLAPSE"))
 $!
-$ if f$search("ODBCSRC:[include]vmsconfig.h") .nes. "" then delete/noconfirm/nolog ODBCSRC:[include]vmsconfig.h;*
-$ open/write vmsconfig ODBCSRC:[include]vmsconfig.h
+$ if f$search("ODBCSRC:[000000]config.h") .nes. "" then delete/noconfirm/nolog ODBCSRC:[000000]config.h;*
+$ open/write vmsconfig ODBCSRC:[000000]config.h
 $ write vmsconfig "/* auto-generated definitions for VMS port */
 $ write vmsconfig "#define UNIXODBC"
 $ write vmsconfig "#define HAVE_PWD_H 1"
@@ -229,20 +228,22 @@ $ write vmsconfig "#define SYSTEM_FILE_PATH ""ODBC_LIBDIR:[ETC]"""
 $ write vmsconfig "char* getvmsenv (char* symbol);"
 $ close vmsconfig
 $!
+$! Paths from older versions of UnixODBC - Ensure not hanging around.
+$ if f$search("ODBCSRC:[include]unixodbc.h") .nes. "" then delete/noconfirm/nolog ODBCSRC:[include]unixodbc.h;*
 $ if f$search("ODBCSRC:[include]unixodbc_conf.h") .nes. "" then delete/noconfirm/nolog ODBCSRC:[include]unixodbc_conf.h;*
-$ open/write unixodbcconfig ODBCSRC:[include]unixodbc_conf.h
+$! Match what goes into the Linux unixodbc.h.
+$! Currently we don't bother to generate unixodbc_conf.h for VMS, nobody uses it
+$ open/write unixodbcconfig ODBCSRC:[000000]unixodbc.h
 $ write unixodbcconfig "/* auto-generated definitions for VMS port */
-$ write unixodbcconfig "#ifndef HAVE_PWD_H"
-$ write unixodbcconfig " #define HAVE_PWD_H"
-$ write unixodbcconfig "#endif"
+$ write unixodbcconfig "#define HAVE_LONG_LONG 1"
+$ write unixodbcconfig "#define HAVE_PWD_H 1"
+$ write unixodbcconfig "#define HAVE_SYS_TYPES_H 1"
+$ write unixodbcconfig "#define HAVE_UNISTD_H 1"
+$ write unixodbcconfig "/* long is 4 bytes in VSI C, but 8 bytes in VSI Clang and VSI C++. */"
 $ write unixodbcconfig "#ifndef SIZEOF_LONG_INT"
-$ write unixodbcconfig " #define SIZEOF_LONG_INT 4"
+$ write unixodbcconfig "#define SIZEOF_LONG_INT 4"
 $ write unixodbcconfig "#endif"
 $ close unixodbcconfig
-$ if f$search("ODBCSRC:[include]config.h") .nes. "" then delete/noconfirm/nolog ODBCSRC:[include]config.h;*
-$ open/write config_h ODBCSRC:[include]config.h
-$ write config_h "/* The real stuff is in vmsconfig.h */
-$ close config_h
 $ exit
 $ endsubroutine ! create_vmsconfig_h
 $!
