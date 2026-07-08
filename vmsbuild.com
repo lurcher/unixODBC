@@ -82,10 +82,10 @@ $ then
 $   set default ODBCSRC:[vms]
 $!
 $   say "Linking libodbcinst.exe"
-$   link 'LFLAGS' libodbcinst.olb/library,odbcinst_axp.opt/opt/share=libodbcinst.exe
+$   link 'LFLAGS' libodbcinst.olb/library,odbcinst_axp.opt/opt,gsmatch.opt/opt/share=libodbcinst.exe
 $!
 $   say "Linking libodbc.exe"
-$   link 'LFLAGS' libodbc.olb/library,odbc_axp.opt/opt/share=libodbc.exe
+$   link 'LFLAGS' libodbc.olb/library,odbc_axp.opt/opt,gsmatch.opt/opt/share=libodbc.exe
 $!
 $!  The following kludge brought to you by the fact that on ODS-5 disks the C compiler 
 $!  may create module names in upper or mixed case depending on how the archive was 
@@ -97,7 +97,7 @@ $   call check_module "''module'" "libodbcpsql.olb"
 $   if .not. module_exists then module = f$edit(module,"UPCASE")
 $!
 $   say "Linking libodbcpsql.exe"
-$   link 'LFLAGS' libodbcpsql.olb/library/include="''module'",odbc2_axp.opt/opt/share=libodbcpsql.exe
+$   link 'LFLAGS' libodbcpsql.olb/library/include="''module'",odbc2_axp.opt/opt,gsmatch.opt/opt/share=libodbcpsql.exe
 $!
 $   set default ODBCSRC:[exe]
 $   say "Linking isql.exe, dltest.exe and odbc-config.exe"
@@ -113,6 +113,7 @@ $ if p1 .eqs. "INSTALL" .or. p1 .eqs. "ALL"
 $ then
 $!
 $   copy/log ODBCSRC:[vms]libodbc*.exe ODBC_LIBDIR:
+$   copy/log ODBCSRC:[vms]libodbc*.olb ODBC_LIBDIR:
 $   copy/log ODBCSRC:[vms]odbc_setup.com ODBC_LIBDIR:
 $   copy/log ODBCSRC:[exe]isql.exe ODBC_LIBDIR:
 $   copy/log ODBCSRC:[exe]dltest.exe ODBC_LIBDIR:
