@@ -105,7 +105,7 @@ void * lt_dlopen (const char *filename)
     * on the image name being a logical name or on the image residing in
     * SYS$SHARE.
     */
-    if ( getvmsenv("LTDL_LIBRARY_PATH") == NULL )
+    if ( getenv("LTDL_LIBRARY_PATH") == NULL )
     {
         strcpy( defimg, ".EXE" );
     }
@@ -382,41 +382,5 @@ int lt_dladdsearchdir (const char *search_dir)
     free(eqvlist);
     error_status = SS$_NORMAL;
     return 0;
-}
-
-
-char * getvmsenv (char *symbol)
-{
-    int			    status;
-    unsigned short	    cbvalue;
-    $DESCRIPTOR		    (logicalnametable, "LNM$FILE_DEV");
-    struct dsc$descriptor_s logicalname;
-    struct itemlist3	    itemlist[2];
-
-    logicalname.dsc$w_length = strlen (symbol);
-    logicalname.dsc$b_dtype = DSC$K_DTYPE_T;
-    logicalname.dsc$b_class = DSC$K_CLASS_S;
-    logicalname.dsc$a_pointer = symbol;
-
-    itemlist[0].buflen = sizeof (getenv_buffer) -1;
-    itemlist[0].item = LNM$_STRING;
-    itemlist[0].buf = getenv_buffer;
-    itemlist[0].retlen = &cbvalue;
-
-    itemlist[1].buflen = 0;
-    itemlist[1].item = 0;
-    itemlist[1].buf = 0;
-    itemlist[1].retlen = 0;
-
-    status = SYS$TRNLNM (0, &logicalnametable, &logicalname, 0, itemlist);
-    if (!($VMS_STATUS_SUCCESS(status))) return NULL;
-
-    if (cbvalue > 0)
-    {
-	getenv_buffer[cbvalue] = '\0';
-	return getenv_buffer;
-    }
-
-    return NULL;
 }
 

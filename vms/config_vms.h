@@ -35,6 +35,5 @@
 #define INCLUDE_PREFIX "ODBC_LIBDIR:[INCLUDE]"
 #define LIB_PREFIX "ODBC_LIBDIR:[ETC]"
 #define SYSTEM_FILE_PATH "ODBC_LIBDIR:[ETC]"
-char* getvmsenv (char* symbol);
 #include "ltdl.h"
 #define PORTABLE_DESTRUCTOR
