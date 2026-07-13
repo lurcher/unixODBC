@@ -188,12 +188,24 @@ $
 $!
 $ create_vmsconfig_h : subroutine
 $!
-$ SEARCH/KEY=(POS:2,SIZE:8) ODBCSRC:[000000]CONFIGURE. "VERSION="/EXACT/OUTPUT=version.tmp
-$ open/read version version.tmp
-$ read version versionline
-$ close version
-$ delete/noconfirm/nolog version.tmp;*
-$ versionstring = f$element(1, "=", f$edit(versionline, "COLLAPSE"))
+$! read version from configure.ac
+$!
+$ versionstring = ""
+$ ver_anchor = "AC_INIT([unixODBC], ["
+$ OPEN/READ/ERROR=ENDVERLOOP CFG configure.ac
+$VERLOOP:
+$   READ/END=ENDVERLOOP CFG line
+$   IF F$EXTRACT(0, F$LENGTH(ver_anchor), line) .NES. ver_anchor THEN GOTO VERLOOP
+$ ver = F$EXTRACT(F$LENGTH(ver_anchor), 255, line)
+$ versionstring = F$EXTRACT(0, F$LOCATE("]", ver), ver)
+$ENDVERLOOP:
+$ CLOSE CFG
+$ if versionstring .eqs. ""
+$ then
+$   WRITE SYS$ERROR """''ver_anchor'"" not found in configure.ac"
+$   EXIT 44
+$ endif
+$ write sys$output "Version ''versionstring'"
 $!
 $ if f$search("ODBCSRC:[000000]config.h") .nes. "" then delete/noconfirm/nolog ODBCSRC:[000000]config.h;*
 $ open/write vmsconfig ODBCSRC:[000000]config.h
