@@ -11,8 +11,11 @@ $!
 $ if p1 .eqs. "" then $goto ERR_NOPARAMS
 $!
 $ includes = "ODBCSRC:[000000],ODBCSRC:[include],ODBCSRC:[extras],ODBCSRC:[vms]"
+$! For now, hide warnings about signed/unsigned char mismatch - occurs frequently
+$! in this codebase when using SQLCHAR with string functions.
 $ CFLAGS="/names=(as_is,shortened)/prefix=all/include=(" + includes + ")" -
-	+ "/define=HAVE_CONFIG_H=1"
+	+ "/define=HAVE_CONFIG_H=1" -
+	+ "/warnings=(DISABLE=PTRMISMATCH,DISABLE=PTRMISMATCH1)"
 $ LFLAGS="/nodebug/notrace"
 $!
 $ if p2 .eqs. "DEBUG"
