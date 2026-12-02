@@ -10,7 +10,7 @@ $ define/translation=concealed ODBCSRC "''basedir'.]"
 $!
 $ if p1 .eqs. "" then $goto ERR_NOPARAMS
 $!
-$ includes = "ODBCSRC:[000000],ODBCSRC:[include],ODBCSRC:[extras],""/ODBCSRC/libltdl"""
+$ includes = "ODBCSRC:[000000],ODBCSRC:[include],ODBCSRC:[extras],ODBCSRC:[vms]"
 $ CFLAGS="/names=as_is/prefix=all/include=(" + includes + ")"
 $ LFLAGS="/nodebug/notrace"
 $!
@@ -238,6 +238,7 @@ $ write vmsconfig "#define INCLUDE_PREFIX ""ODBC_LIBDIR:[INCLUDE]"""
 $ write vmsconfig "#define LIB_PREFIX ""ODBC_LIBDIR:[ETC]"""
 $ write vmsconfig "#define SYSTEM_FILE_PATH ""ODBC_LIBDIR:[ETC]"""
 $ write vmsconfig "char* getvmsenv (char* symbol);"
+$ write vmsconfig "#include ""ltdl.h"""
 $ close vmsconfig
 $!
 $! Paths from older versions of UnixODBC - Ensure not hanging around.
