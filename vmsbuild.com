@@ -11,7 +11,8 @@ $!
 $ if p1 .eqs. "" then $goto ERR_NOPARAMS
 $!
 $ includes = "ODBCSRC:[000000],ODBCSRC:[include],ODBCSRC:[extras],ODBCSRC:[vms]"
-$ CFLAGS="/names=as_is/prefix=all/include=(" + includes + ")"
+$ CFLAGS="/names=(as_is,shortened)/prefix=all/include=(" + includes + ")" -
+	+ "/define=HAVE_CONFIG_H=1"
 $ LFLAGS="/nodebug/notrace"
 $!
 $ if p2 .eqs. "DEBUG"
@@ -25,9 +26,11 @@ $ then
 $   set default 'cwd'
 $   d = f$parse(whoami,,,"DEVICE") + f$parse(whoami,,,"DIRECTORY") - ".][000000]" - "][" - ".]" - "]" + "]"
 $   say "Removing all object files and listings"
-$   delete/noconfirm [...]*.obj;*, *.lis;*
+$   if f$search("[...]*.obj;*") .nes. "" then delete/noconfirm [...]*.obj;*
+$   if f$search("[...]*.lis;*") .nes. "" then delete/noconfirm [...]*.lis;*
 $   say "Removing all object libraries and linker maps"
-$   delete/noconfirm [...]*.olb;*, *.map;*
+$   if f$search("[...]*.olb;*") .nes. "" then delete/noconfirm [...]*.olb;*
+$   if f$search("[...]*.map;*") .nes. "" then delete/noconfirm [...]*.map;*
 $   goto all_done
 $ endif
 $!
@@ -144,7 +147,7 @@ $ ERR_NOPARAMS:
 $ say " "
 $ say "The correct calling sequence is: "
 $ say " "
-$ say "$ @vmsbuild p1 [p2]
+$ say "$ @vmsbuild p1 [p2]"
 $ say " "
 $ say "Where p1 is : "
 $ say " "
@@ -163,6 +166,7 @@ $! and place the resulting object files in libraries
 $! specified as p3 and/or p4
 $!
 $ compile : subroutine
+$ say "Compiling in ''p1'"
 $ set default 'p1'
 $ loop:
 $   file = f$search ("''p2'",1)
@@ -174,7 +178,8 @@ $   if object .eqs. ""
 $   then
 $      say "cc" + CFLAGS + " ''filename'.c"
 $      on warning then continue
-$      cc 'CFLAGS' 'filename'
+$      on error then exit 44
+$      cc 'CFLAGS' 'file'
 $!     keep module names upper case to avoid insanity on ODS-5 volumes
 $      if p3 .nes. "" then library/replace/log 'p3' 'f$edit(filename,"UPCASE")'
 $      if p4 .nes. "" then library/replace/log 'p4' 'f$edit(filename,"UPCASE")'
@@ -220,7 +225,7 @@ $ if f$search("ODBCSRC:[include]unixodbc_conf.h") .nes. "" then delete/noconfirm
 $! Match what goes into the Linux unixodbc.h.
 $! Currently we don't bother to generate unixodbc_conf.h for VMS, nobody uses it
 $ open/write unixodbcconfig ODBCSRC:[000000]unixodbc.h
-$ write unixodbcconfig "/* auto-generated definitions for VMS port */
+$ write unixodbcconfig "/* auto-generated definitions for VMS port */"
 $ write unixodbcconfig "#define HAVE_LONG_LONG 1"
 $ write unixodbcconfig "#define HAVE_PWD_H 1"
 $ write unixodbcconfig "#define HAVE_SYS_TYPES_H 1"
