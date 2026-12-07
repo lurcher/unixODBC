@@ -147,6 +147,13 @@ $   copy/log ODBCSRC:[exe]dltest.exe ODBC_LIBDIR:
 $   copy/log ODBCSRC:[exe]odbc_config.exe ODBC_LIBDIR:
 $   copy/log ODBCSRC:[exe]odbcinst.exe ODBC_LIBDIR:
 $!
+$! Public headers, as installed by "make install" on other platforms
+$   incdir = f$trnlnm("ODBC_LIBDIR") - "]" + ".INCLUDE]"
+$   create/directory 'incdir'
+$   copy/log ODBCSRC:[include]sql.h,sqlext.h,sqltypes.h,sqlucode.h,sqlspi.h,-
+	odbcinst.h,odbcinstext.h,autotest.h,uodbc_stats.h,uodbc_extras.h 'incdir'
+$   copy/log ODBCSRC:[000000]unixodbc.h 'incdir'
+$!
 $! check for odbc.ini and odbcinst.ini in ODBC_LIBDIR
 $! 
 $   file = f$search ("ODBC_LIBDIR:odbc.ini")

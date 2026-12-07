@@ -1,6 +1,8 @@
 $ whoami = f$parse(f$environment("PROCEDURE"),,,,"NO_CONCEAL")
 $ whereami = f$parse(whoami,,,"DEVICE") + f$parse(whoami,,,"DIRECTORY") - ".][000000]" - "][" - ".]" - "]" + "]"
 $ define ODBC_LIBDIR 'whereami'
+$ incdir = whereami - "]" + ".INCLUDE]"
+$ define ODBC_INCDIR 'incdir'
 $!
 $ file_loop:
 $   file = f$search("ODBC_LIBDIR:LIB*ODBC*.EXE")
