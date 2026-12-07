@@ -103,13 +103,24 @@ $   say "Linking libodbcpsql.exe"
 $   link 'LFLAGS' libodbcpsql.olb/library/include="''module'",odbc2_axp.opt/opt,gsmatch.opt/opt/share=libodbcpsql.exe
 $!
 $   set default ODBCSRC:[exe]
-$   say "Linking isql.exe, dltest.exe and odbc-config.exe"
+$   say "Linking isql.exe"
 $   link 'LFLAGS' isql.OBJ,SYS$INPUT/OPT
 ODBCSRC:[vms]libodbc.exe/SHARE
-$ eod
 $!
+$   say "Linking iusql.exe"
+$   link 'LFLAGS' iusql.OBJ,ODBCSRC:[vms]libodbcinst.olb/library,SYS$INPUT/OPT
+ODBCSRC:[vms]libodbc.exe/SHARE
+$!
+$   say "Linking slencheck.exe"
+$   link 'LFLAGS' slencheck.OBJ,SYS$INPUT/OPT
+ODBCSRC:[vms]libodbc.exe/SHARE
+$!
+$   say "Linking dltest.exe"
 $   link 'LFLAGS' dltest.OBJ,ODBCSRC:[vms]libodbcinst.olb/library
-$   link 'LFLAGS' odbc-config.OBJ
+$   say "Linking odbc_config.exe"
+$   link 'LFLAGS' /exe=odbc_config.exe odbc-config.OBJ
+$   say "Linking odbcinst.exe"
+$   link 'LFLAGS' odbcinst.OBJ,ODBCSRC:[vms]libodbcinst.olb/library
 $ endif
 $!
 $ if p1 .eqs. "INSTALL" .or. p1 .eqs. "ALL"
@@ -119,8 +130,11 @@ $   copy/log ODBCSRC:[vms]libodbc*.exe ODBC_LIBDIR:
 $   copy/log ODBCSRC:[vms]libodbc*.olb ODBC_LIBDIR:
 $   copy/log ODBCSRC:[vms]odbc_setup.com ODBC_LIBDIR:
 $   copy/log ODBCSRC:[exe]isql.exe ODBC_LIBDIR:
+$   copy/log ODBCSRC:[exe]iusql.exe ODBC_LIBDIR:
+$   copy/log ODBCSRC:[exe]slencheck.exe ODBC_LIBDIR:
 $   copy/log ODBCSRC:[exe]dltest.exe ODBC_LIBDIR:
-$   copy/log ODBCSRC:[exe]odbc-config.exe ODBC_LIBDIR:
+$   copy/log ODBCSRC:[exe]odbc_config.exe ODBC_LIBDIR:
+$   copy/log ODBCSRC:[exe]odbcinst.exe ODBC_LIBDIR:
 $!
 $! check for odbc.ini and odbcinst.ini in ODBC_LIBDIR
 $! 

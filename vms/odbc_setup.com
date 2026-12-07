@@ -11,4 +11,7 @@ $   goto file_loop
 $ file_loop_end:
 $!
 $ isql :== $ODBC_LIBDIR:ISQL.EXE
+$ iusql :== $ODBC_LIBDIR:IUSQL.EXE
+$ slencheck :== $ODBC_LIBDIR:SLENCHECK.EXE
+$ odbcinst :== $ODBC_LIBDIR:ODBCINST.EXE
 $ exit
