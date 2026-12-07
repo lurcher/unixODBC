@@ -1786,25 +1786,36 @@ void __release_desc( DMHDESC descriptor )
 
     clear_error_head( &descriptor -> error );
     /* If there are any statements still pointing to this descriptor, revert them to implicit */
-    assoc_stmt = statement_root;
-    while ( assoc_stmt )
+    if ( !descriptor -> implicit && descriptor -> connection )
     {
-        DMHDESC *pDesc[] = {
-            &assoc_stmt -> ipd, &assoc_stmt -> apd, &assoc_stmt -> ird, &assoc_stmt -> ard
-        };
-        DMHDESC impDesc[] = {
-            assoc_stmt -> implicit_ipd, assoc_stmt -> implicit_apd,
-            assoc_stmt -> implicit_ird, assoc_stmt -> implicit_ard
-        };
-        int i;
-        for ( i = 0; i < 4; i++ )
+#ifdef FAST_HANDLE_VALIDATE
+        assoc_stmt = descriptor -> connection -> statements;
+#else
+        assoc_stmt = statement_root;
+#endif
+        while ( assoc_stmt )
         {
-            if ( *pDesc[i] == descriptor )
+            DMHDESC *pDesc[] = {
+                &assoc_stmt -> ipd, &assoc_stmt -> apd, &assoc_stmt -> ird, &assoc_stmt -> ard
+            };
+            DMHDESC impDesc[] = {
+                assoc_stmt -> implicit_ipd, assoc_stmt -> implicit_apd,
+                assoc_stmt -> implicit_ird, assoc_stmt -> implicit_ard
+            };
+            int i;
+            for ( i = 0; i < 4; i++ )
             {
-                *pDesc[i] = impDesc[i];
+                if ( *pDesc[i] == descriptor )
+                {
+                    *pDesc[i] = impDesc[i];
+                }
             }
+#ifdef FAST_HANDLE_VALIDATE
+            assoc_stmt = assoc_stmt -> next_conn_list;
+#else
+            assoc_stmt = assoc_stmt -> next_class_list;
+#endif
         }
-        assoc_stmt = assoc_stmt -> next_class_list;
     }
 
 #ifdef HAVE_LIBPTH
