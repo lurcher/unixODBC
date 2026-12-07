@@ -47,6 +47,9 @@
 #include <sqlucode.h>
 #include "__stats.h"
 
+/* Build-time check that SIZEOF_LONG_INT matches the compiler */
+typedef char uodbc_check_sizeof_long_int[sizeof(long) == SIZEOF_LONG_INT ? 1 : -1 ];
+
 /*
  * iconv support
  */
