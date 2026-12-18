@@ -485,7 +485,7 @@ SQLRETURN __SQLFreeHandle( SQLSMALLINT handle_type,
                  * release the implicit descriptors, 
 				 * this matches the tests in SQLAllocHandle
                  */
-                if (( statement -> connection -> driver_act_ver == 3 &&
+                if (( statement -> connection -> driver_act_ver >= SQL_OV_ODBC3 &&
 						CHECK_SQLGETSTMTATTR( connection )) ||
 						CHECK_SQLGETSTMTATTRW( connection ))
                 {
