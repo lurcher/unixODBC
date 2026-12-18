@@ -1529,6 +1529,36 @@ int __connect_part_one( DMHDBC connection, char *driver_lib, char *driver_name, 
          */
 		if ( connection -> driver_act_ver >= SQL_OV_ODBC3 && CHECK_SQLSETENVATTR( connection ))
 		{
+            /*
+             * Probe for a 3.8 driver by offering it SQL_OV_ODBC3_80, the
+             * version the application requested is then set below as before.
+             * Microsoft's "Upgrading a 3.5 Driver to a 3.8 Driver" says:
+             *
+             *   "Future versions of the Driver Manager will assume that a
+             *   driver supports an ODBC compliance level if the driver
+             *   returns SQL_SUCCESS from SQLSetEnvAttr."
+             *
+             * https://learn.microsoft.com/en-us/sql/odbc/reference/develop-driver/upgrading-a-3-5-driver-to-a-3-8-driver
+             */
+
+            if ( connection -> environment -> requested_version != SQL_OV_ODBC3_80 )
+            {
+                /*
+                 * if the application asked for 3.8, the set below is the probe
+                 */
+
+                ret = SQLSETENVATTR( connection,
+                        connection -> driver_env,
+                        SQL_ATTR_ODBC_VERSION,
+                        (SQLPOINTER)(intptr_t) SQL_OV_ODBC3_80,
+                        0 );
+
+                if ( SQL_SUCCEEDED( ret ))
+                {
+                    connection -> driver_act_ver = SQL_OV_ODBC3_80;
+                }
+            }
+
             ret = SQLSETENVATTR( connection,
                     connection -> driver_env,
                     SQL_ATTR_ODBC_VERSION,
@@ -1545,6 +1575,11 @@ int __connect_part_one( DMHDBC connection, char *driver_lib, char *driver_name, 
             }
             else
             {
+                if ( connection -> environment -> requested_version == SQL_OV_ODBC3_80 )
+                {
+                    connection -> driver_act_ver = SQL_OV_ODBC3_80;
+                }
+
                 if ( CHECK_SQLGETENVATTR( connection ))
                 {
                     SQLINTEGER actual_version;
@@ -1577,6 +1612,12 @@ int __connect_part_one( DMHDBC connection, char *driver_lib, char *driver_name, 
         {
             connection -> driver_version = SQL_OV_ODBC2;
         }
+
+        /*
+         * push the result of the 3.8 probe up to the environment as well
+         */
+
+        env_lib_list -> driver_act_ver = connection -> driver_act_ver;
 
         /*
          * set any env attributes
@@ -4034,10 +4075,12 @@ void return_to_pool( DMHDBC connection )
     }
 
     /*
-     * allow the driver to reset itself if it's a 3.8 driver
+     * allow the driver to reset itself if it's a 3.8 driver, this is
+     * regardless of the version the application requested, driver_act_ver
+     * comes from the probe done when the driver environment was created
      */
 
-    if ( connection -> driver_version == SQL_OV_ODBC3_80 ) 
+    if ( connection -> driver_act_ver == SQL_OV_ODBC3_80 )
     {
         if ( CHECK_SQLSETCONNECTATTR( connection ))
         {

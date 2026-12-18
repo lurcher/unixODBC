@@ -796,7 +796,7 @@ SQLRETURN __SQLAllocHandle( SQLSMALLINT handle_type,
                  * so we know that they are valid
                  */
 
-                if ( connection -> driver_act_ver == 3 &&
+                if ( connection -> driver_act_ver >= SQL_OV_ODBC3 &&
                         CHECK_SQLGETSTMTATTR( connection ))
                 {
                     DRV_SQLHDESC desc;
