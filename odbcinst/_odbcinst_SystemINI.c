@@ -23,7 +23,7 @@ char *odbcinst_system_file_path( char *buffer )
 {
     char *path;
 
-    if (( path = getvmsenv( "ODBCSYSINI" ))) {
+    if (( path = getenv( "ODBCSYSINI" ))) {
 		strcpy( buffer, path );
         return buffer;
 	}
@@ -42,7 +42,7 @@ char *odbcinst_system_file_name( char *buffer )
 {
     char *path;
 
-    if (( path = getvmsenv( "ODBCINSTINI" ))) {
+    if (( path = getenv( "ODBCINSTINI" ))) {
 		strcpy( buffer, path );
         return path;
 	}

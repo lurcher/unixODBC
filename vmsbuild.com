@@ -8,11 +8,21 @@ $!
 $ basedir = cwd - "]"
 $ define/translation=concealed ODBCSRC "''basedir'.]"
 $!
+$! Optional readline support for isql and iusql: define READLINE_INCDIR as the
+$! directory containing readline.h, and READLINE_LIBDIR as the directory
+$! containing LIBREADLINE32.OLB.
+$ readline_link = ""
+$ if f$trnlnm("READLINE_INCDIR") .nes. "" .and. f$trnlnm("READLINE_LIBDIR") .nes. "" -
+	then readline_link = ",READLINE_LIBDIR:LIBREADLINE32.OLB/library"
+$!
 $ if p1 .eqs. "" then $goto ERR_NOPARAMS
 $!
-$ includes = "ODBCSRC:[include],ODBCSRC:[extras],""/ODBCSRC/libltdl"""
-$! /first_include requires CC 6.4 or later but avoids impossibly long /define qualifier
-$ CFLAGS="/names=as_is/prefix=all/include=(" + includes + ")/first_include=(ODBCSRC:[include]vmsconfig.h)
+$ includes = "ODBCSRC:[000000],ODBCSRC:[include],ODBCSRC:[extras],ODBCSRC:[vms]"
+$! For now, hide warnings about signed/unsigned char mismatch - occurs frequently
+$! in this codebase when using SQLCHAR with string functions.
+$ CFLAGS="/names=(as_is,shortened)/prefix=all/include=(" + includes + ")" -
+	+ "/define=HAVE_CONFIG_H=1" -
+	+ "/warnings=(DISABLE=PTRMISMATCH,DISABLE=PTRMISMATCH1)"
 $ LFLAGS="/nodebug/notrace"
 $!
 $ if p2 .eqs. "DEBUG"
@@ -26,9 +36,11 @@ $ then
 $   set default 'cwd'
 $   d = f$parse(whoami,,,"DEVICE") + f$parse(whoami,,,"DIRECTORY") - ".][000000]" - "][" - ".]" - "]" + "]"
 $   say "Removing all object files and listings"
-$   delete/noconfirm [...]*.obj;*, *.lis;*
+$   if f$search("[...]*.obj;*") .nes. "" then delete/noconfirm [...]*.obj;*
+$   if f$search("[...]*.lis;*") .nes. "" then delete/noconfirm [...]*.lis;*
 $   say "Removing all object libraries and linker maps"
-$   delete/noconfirm [...]*.olb;*, *.map;*
+$   if f$search("[...]*.olb;*") .nes. "" then delete/noconfirm [...]*.olb;*
+$   if f$search("[...]*.map;*") .nes. "" then delete/noconfirm [...]*.map;*
 $   goto all_done
 $ endif
 $!
@@ -45,7 +57,11 @@ $   call compile "ODBCSRC:[log]" "*.c" "ODBCSRC:[vms]libodbcinst.olb"
 $   call compile "ODBCSRC:[lst]" "*.c" "ODBCSRC:[vms]libodbcinst.olb" "ODBCSRC:[vms]libodbc.olb"
 $   call compile "ODBCSRC:[odbcinst]" "*.c" "ODBCSRC:[vms]libodbcinst.olb"
 $   call compile "ODBCSRC:[drivermanager]" "*.c" "ODBCSRC:[vms]libodbc.olb"
+$   if readline_link .nes. "" then say "Building isql and iusql with readline"
+$!  lets #include <readline/readline.h> find READLINE_INCDIR
+$   if readline_link .nes. "" then define/process readline READLINE_INCDIR:
 $   call compile "ODBCSRC:[exe]" "*.c"
+$   if readline_link .nes. "" then deassign/process readline
 $   if f$getdvi("ODBCSRC:", "ACPTYPE") .eqs. "F11V5"
 $   then
 $       set process/parse=extended
@@ -80,10 +96,10 @@ $ then
 $   set default ODBCSRC:[vms]
 $!
 $   say "Linking libodbcinst.exe"
-$   link 'LFLAGS' libodbcinst.olb/library,odbcinst_axp.opt/opt/share=libodbcinst.exe
+$   link 'LFLAGS' libodbcinst.olb/library,odbcinst_axp.opt/opt,gsmatch.opt/opt/share=libodbcinst.exe
 $!
 $   say "Linking libodbc.exe"
-$   link 'LFLAGS' libodbc.olb/library,odbc_axp.opt/opt/share=libodbc.exe
+$   link 'LFLAGS' libodbc.olb/library,odbc_axp.opt/opt,gsmatch.opt/opt/share=libodbc.exe
 $!
 $!  The following kludge brought to you by the fact that on ODS-5 disks the C compiler 
 $!  may create module names in upper or mixed case depending on how the archive was 
@@ -95,26 +111,48 @@ $   call check_module "''module'" "libodbcpsql.olb"
 $   if .not. module_exists then module = f$edit(module,"UPCASE")
 $!
 $   say "Linking libodbcpsql.exe"
-$   link 'LFLAGS' libodbcpsql.olb/library/include="''module'",odbc2_axp.opt/opt/share=libodbcpsql.exe
+$   link 'LFLAGS' libodbcpsql.olb/library/include="''module'",odbc2_axp.opt/opt,gsmatch.opt/opt/share=libodbcpsql.exe
 $!
 $   set default ODBCSRC:[exe]
-$   say "Linking isql.exe, dltest.exe and odbc-config.exe"
-$   link 'LFLAGS' isql.OBJ,SYS$INPUT/OPT
+$   say "Linking isql.exe"
+$   link 'LFLAGS' isql.OBJ'readline_link',SYS$INPUT/OPT
 ODBCSRC:[vms]libodbc.exe/SHARE
-$ eod
 $!
+$   say "Linking iusql.exe"
+$   link 'LFLAGS' iusql.OBJ,ODBCSRC:[vms]libodbcinst.olb/library'readline_link',SYS$INPUT/OPT
+ODBCSRC:[vms]libodbc.exe/SHARE
+$!
+$   say "Linking slencheck.exe"
+$   link 'LFLAGS' slencheck.OBJ,SYS$INPUT/OPT
+ODBCSRC:[vms]libodbc.exe/SHARE
+$!
+$   say "Linking dltest.exe"
 $   link 'LFLAGS' dltest.OBJ,ODBCSRC:[vms]libodbcinst.olb/library
-$   link 'LFLAGS' odbc-config.OBJ
+$   say "Linking odbc_config.exe"
+$   link 'LFLAGS' /exe=odbc_config.exe odbc-config.OBJ
+$   say "Linking odbcinst.exe"
+$   link 'LFLAGS' odbcinst.OBJ,ODBCSRC:[vms]libodbcinst.olb/library
 $ endif
 $!
 $ if p1 .eqs. "INSTALL" .or. p1 .eqs. "ALL"
 $ then
 $!
 $   copy/log ODBCSRC:[vms]libodbc*.exe ODBC_LIBDIR:
+$   copy/log ODBCSRC:[vms]libodbc*.olb ODBC_LIBDIR:
 $   copy/log ODBCSRC:[vms]odbc_setup.com ODBC_LIBDIR:
 $   copy/log ODBCSRC:[exe]isql.exe ODBC_LIBDIR:
+$   copy/log ODBCSRC:[exe]iusql.exe ODBC_LIBDIR:
+$   copy/log ODBCSRC:[exe]slencheck.exe ODBC_LIBDIR:
 $   copy/log ODBCSRC:[exe]dltest.exe ODBC_LIBDIR:
-$   copy/log ODBCSRC:[exe]odbc-config.exe ODBC_LIBDIR:
+$   copy/log ODBCSRC:[exe]odbc_config.exe ODBC_LIBDIR:
+$   copy/log ODBCSRC:[exe]odbcinst.exe ODBC_LIBDIR:
+$!
+$! Public headers, as installed by "make install" on other platforms
+$   incdir = f$trnlnm("ODBC_LIBDIR") - "]" + ".INCLUDE]"
+$   create/directory 'incdir'
+$   copy/log ODBCSRC:[include]sql.h,sqlext.h,sqltypes.h,sqlucode.h,sqlspi.h,-
+	odbcinst.h,odbcinstext.h,autotest.h,uodbc_stats.h,uodbc_extras.h 'incdir'
+$   copy/log ODBCSRC:[000000]unixodbc.h 'incdir'
 $!
 $! check for odbc.ini and odbcinst.ini in ODBC_LIBDIR
 $! 
@@ -145,7 +183,7 @@ $ ERR_NOPARAMS:
 $ say " "
 $ say "The correct calling sequence is: "
 $ say " "
-$ say "$ @vmsbuild p1 [p2]
+$ say "$ @vmsbuild p1 [p2]"
 $ say " "
 $ say "Where p1 is : "
 $ say " "
@@ -157,6 +195,13 @@ $ say "    INSTALL  : Copy shareable images to ODBC_LIBDIR:"
 $ say " "
 $ say "and DEBUG may optionally be specified for p2 when p1 is COMPILE, LINK, or ALL"
 $ say " "
+$ if readline_link .eqs. ""
+$ then
+$   say "To build isql and iusql with readline line editing, first define"
+$   say "    READLINE_INCDIR : directory containing readline.h"
+$   say "    READLINE_LIBDIR : directory containing LIBREADLINE32.OLB"
+$   say " "
+$ endif
 $ exit 44
 $!
 $! compile subroutine will compile all p2 source files
@@ -164,6 +209,7 @@ $! and place the resulting object files in libraries
 $! specified as p3 and/or p4
 $!
 $ compile : subroutine
+$ say "Compiling in ''p1'"
 $ set default 'p1'
 $ loop:
 $   file = f$search ("''p2'",1)
@@ -175,7 +221,8 @@ $   if object .eqs. ""
 $   then
 $      say "cc" + CFLAGS + " ''filename'.c"
 $      on warning then continue
-$      cc 'CFLAGS' 'filename'
+$      on error then exit 44
+$      cc 'CFLAGS' 'file'
 $!     keep module names upper case to avoid insanity on ODS-5 volumes
 $      if p3 .nes. "" then library/replace/log 'p3' 'f$edit(filename,"UPCASE")'
 $      if p4 .nes. "" then library/replace/log 'p4' 'f$edit(filename,"UPCASE")'
@@ -189,60 +236,49 @@ $
 $!
 $ create_vmsconfig_h : subroutine
 $!
-$ SEARCH/KEY=(POS:2,SIZE:8) ODBCSRC:[000000]CONFIGURE. "VERSION="/EXACT/OUTPUT=version.tmp
-$ open/read version version.tmp
-$ read version versionline
-$ close version
-$ delete/noconfirm/nolog version.tmp;*
-$ versionstring = f$element(1, "=", f$edit(versionline, "COLLAPSE"))
+$! read version from configure.ac
 $!
-$ if f$search("ODBCSRC:[include]vmsconfig.h") .nes. "" then delete/noconfirm/nolog ODBCSRC:[include]vmsconfig.h;*
-$ open/write vmsconfig ODBCSRC:[include]vmsconfig.h
-$ write vmsconfig "/* auto-generated definitions for VMS port */
-$ write vmsconfig "#define UNIXODBC"
-$ write vmsconfig "#define HAVE_PWD_H 1"
-$ write vmsconfig "#if __VMS_VER >= 70000000"
-$ write vmsconfig "#define HAVE_STRCASECMP"
-$ write vmsconfig "#define HAVE_STRNCASECMP"
-$ write vmsconfig "#define HAVE_STDARG_H"
-$ write vmsconfig "#define HAVE_STDLIB_H"
-$ write vmsconfig "#define HAVE_STRING_H"
-$ write vmsconfig "#define HAVE_STRINGS_H"
-$ write vmsconfig "#define HAVE_DTIME"
-$ write vmsconfig "#define HAVE_SYS_TIME_H"
-$ write vmsconfig "#define HAVE_GETTIMEOFDAY"
-$ write vmsconfig "#define HAVE_UNISTD_H"
-$ write vmsconfig "#endif"
-$ write vmsconfig "#define SIZEOF_LONG_INT 4"
-$ write vmsconfig "#define UNIXODBC_SOURCE"
-$ write vmsconfig "#define readonly __readonly"
-$ write vmsconfig "#define DEFLIB_PATH ""ODBC_LIBDIR:[LIB]"""
-$ write vmsconfig "#define SYSTEM_LIB_PATH ""ODBC_LIBDIR:[LIB]"""
-$ write vmsconfig "#define SHLIBEXT "".exe"""
+$ versionstring = ""
+$ ver_anchor = "AC_INIT([unixODBC], ["
+$ OPEN/READ/ERROR=ENDVERLOOP CFG configure.ac
+$VERLOOP:
+$   READ/END=ENDVERLOOP CFG line
+$   IF F$EXTRACT(0, F$LENGTH(ver_anchor), line) .NES. ver_anchor THEN GOTO VERLOOP
+$ ver = F$EXTRACT(F$LENGTH(ver_anchor), 255, line)
+$ versionstring = F$EXTRACT(0, F$LOCATE("]", ver), ver)
+$ENDVERLOOP:
+$ CLOSE CFG
+$ if versionstring .eqs. ""
+$ then
+$   WRITE SYS$ERROR """''ver_anchor'"" not found in configure.ac"
+$   EXIT 44
+$ endif
+$ write sys$output "Version ''versionstring'"
+$!
+$ if f$search("ODBCSRC:[000000]config.h") .nes. "" then delete/noconfirm/nolog ODBCSRC:[000000]config.h;*
+$ open/write vmsconfig ODBCSRC:[000000]config.h
+$ write vmsconfig "/* auto-generated by vmsbuild.com; static settings are in [vms]config_vms.h */"
 $ write vmsconfig "#define VERSION ""''versionstring'"""
-$ write vmsconfig "#define PREFIX ""ODBC_LIBDIR:"""
-$ write vmsconfig "#define EXEC_PREFIX ""ODBC_LIBDIR:[BIN]"""
-$ write vmsconfig "#define BIN_PREFIX ""ODBC_LIBDIR:[BIN]"""
-$ write vmsconfig "#define INCLUDE_PREFIX ""ODBC_LIBDIR:[INCLUDE]"""
-$ write vmsconfig "#define LIB_PREFIX ""ODBC_LIBDIR:[ETC]"""
-$ write vmsconfig "#define SYSTEM_FILE_PATH ""ODBC_LIBDIR:[ETC]"""
-$ write vmsconfig "char* getvmsenv (char* symbol);"
+$ write vmsconfig "#include ""config_vms.h"""
+$ if readline_link .nes. "" then write vmsconfig "#define HAVE_READLINE 1"
 $ close vmsconfig
 $!
+$! Paths from older versions of UnixODBC - Ensure not hanging around.
+$ if f$search("ODBCSRC:[include]unixodbc.h") .nes. "" then delete/noconfirm/nolog ODBCSRC:[include]unixodbc.h;*
 $ if f$search("ODBCSRC:[include]unixodbc_conf.h") .nes. "" then delete/noconfirm/nolog ODBCSRC:[include]unixodbc_conf.h;*
-$ open/write unixodbcconfig ODBCSRC:[include]unixodbc_conf.h
-$ write unixodbcconfig "/* auto-generated definitions for VMS port */
-$ write unixodbcconfig "#ifndef HAVE_PWD_H"
-$ write unixodbcconfig " #define HAVE_PWD_H"
-$ write unixodbcconfig "#endif"
+$! Match what goes into the Linux unixodbc.h.
+$! Currently we don't bother to generate unixodbc_conf.h for VMS, nobody uses it
+$ open/write unixodbcconfig ODBCSRC:[000000]unixodbc.h
+$ write unixodbcconfig "/* auto-generated definitions for VMS port */"
+$ write unixodbcconfig "#define HAVE_LONG_LONG 1"
+$ write unixodbcconfig "#define HAVE_PWD_H 1"
+$ write unixodbcconfig "#define HAVE_SYS_TYPES_H 1"
+$ write unixodbcconfig "#define HAVE_UNISTD_H 1"
+$ write unixodbcconfig "/* long is 4 bytes in VSI C, but 8 bytes in VSI Clang and VSI C++. */"
 $ write unixodbcconfig "#ifndef SIZEOF_LONG_INT"
-$ write unixodbcconfig " #define SIZEOF_LONG_INT 8"
+$ write unixodbcconfig "#define SIZEOF_LONG_INT 4"
 $ write unixodbcconfig "#endif"
 $ close unixodbcconfig
-$ if f$search("ODBCSRC:[include]config.h") .nes. "" then delete/noconfirm/nolog ODBCSRC:[include]config.h;*
-$ open/write config_h ODBCSRC:[include]config.h
-$ write config_h "/* The real stuff is in vmsconfig.h */
-$ close config_h
 $ exit
 $ endsubroutine ! create_vmsconfig_h
 $!

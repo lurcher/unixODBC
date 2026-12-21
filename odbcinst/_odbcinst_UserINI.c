@@ -20,7 +20,7 @@
 BOOL _odbcinst_UserINI( char *pszFileName, BOOL bVerify )
 {
     FILE            *hFile;
-    char            *szEnv_INIUSER              = getvmsenv("ODBCINI");
+    char            *szEnv_INIUSER              = getenv("ODBCINI");
     struct passwd   *pPasswd                    = NULL;
     char            *pHomeDir                   = NULL;
 
