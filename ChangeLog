@@ -20,6 +20,7 @@
     * Release parsed connection string on IM012 in SQLBrowseConnect(W) https://github.com/lurcher/unixODBC/issues/246
     * Avoid O(N) global statement scan in __release_desc
     * Closes #249 (Reset connections for 3.8 drivers regardless of requested version)
+    * Update OpenVMS support (@mmcnabb-vms)
 
 
 
