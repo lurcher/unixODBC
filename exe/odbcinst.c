@@ -11,6 +11,12 @@
  **************************************************/
 #include <config.h>
 #include <odbcinstext.h>
+#ifdef __VMS
+#include <errno.h>
+#include <namdef.h>
+#include <string.h>
+#include <unixlib.h>
+#endif
 
 
 char *szSyntax =
@@ -464,6 +470,46 @@ void Syntax()
     puts( szSyntax );
 }
 
+#ifdef __VMS
+/* decc$to_vms passes the name to a callback with no user data argument */
+static char szVMSName[ NAML$C_MAXRSS + 1 ];
+
+static int SaveVMSName( char *name, int type )
+{
+    snprintf( szVMSName, sizeof szVMSName, "%s", name );
+    return 0;   /* only want the first name */
+}
+
+/* Show how the C RTL resolves an ini file name, and whether it exists */
+static void PrintVMSFile( const char *name )
+{
+    FILE *f;
+    char szFullName[ NAML$C_MAXRSS + 1 ];
+
+    szVMSName[ 0 ] = '\0';
+    if ( strchr( name, '/' ))
+    {
+        decc$to_vms( name, SaveVMSName, 0, 0 );
+        if ( szVMSName[ 0 ] )
+            printf( "                     -> %s\n", szVMSName );
+    }
+
+    f = fopen( name, "r" );
+    if ( !f )
+    {
+        printf( "                     -> not found (%s)\n", strerror( errno ));
+        return;
+    }
+    if ( fgetname( f, szFullName ))
+        printf( "                     -> found: %s\n", szFullName );
+    else
+        printf( "                     -> found\n" );
+    fclose( f );
+}
+#else
+#define PrintVMSFile( name ) do {} while ( 0 )
+#endif
+
 void PrintConfigInfo()
 {
     char szFileName[ODBC_FILENAME_MAX+1];
@@ -473,14 +519,17 @@ void PrintConfigInfo()
 
     snprintf( szFileName, sizeof szFileName, "%s/%s", odbcinst_system_file_path( b1 ), odbcinst_system_file_name( b2 ));
     printf( "SYSTEM DRIVERS.....: %s\n", szFileName ); 
+    PrintVMSFile( szFileName );
 
     snprintf( szFileName, sizeof szFileName, "%s/%s", odbcinst_user_file_path( b1 ), odbcinst_user_file_name( b2 ));
     printf( "USER DRIVERS.......: %s\n", szFileName );
+    PrintVMSFile( szFileName );
     printf( "                     (system drivers take precedence)\n" );
 
     *szFileName = '\0';
     _odbcinst_SystemINI( szFileName, FALSE );
     printf( "SYSTEM DATA SOURCES: %s\n", szFileName ); 
+    PrintVMSFile( szFileName );
 
     *szFileName = '\0';
     _odbcinst_FileINI( szFileName );
@@ -489,6 +538,7 @@ void PrintConfigInfo()
     *szFileName = '\0';
     _odbcinst_UserINI( szFileName, FALSE );
     printf( "USER DATA SOURCES..: %s\n", szFileName ); 
+    PrintVMSFile( szFileName );
     printf( "                     (user data sources take precedence)\n" );
 
 	printf( "SQLULEN Size.......: %ld\n", (long) sizeof( SQLULEN )); 
