@@ -25,8 +25,9 @@ Sets the name of the unixODBC driver configuration file. The file name is
 relative to \fBODBCSYSINI\fR and is set by default to 'odbcinst.ini'.
 
 .IP \fBODBCINI
-Sets the full path to the system-wide unixODBC configuration file containing
-Data Source Names (DSNs). By default, this is set to '/etc/odbc.ini'.
+Sets the full path to the user unixODBC configuration file containing
+Data Source Names (DSNs). By default, this is set to '~/.odbc.ini'.
+The system-wide file is always 'odbc.ini' in \fBODBCSYSINI\fR.
 
 .IP \fBODBCINSTUI
 Sets the library name for the UI. The final name that is searched for is

@@ -1,13 +1,22 @@
 .TH odbcinst.ini 5 "Tue 12 Jan 2021" "version 2.3.12" "unixODBC manual pages"
 
 .SH NAME
-/etc/odbcinst.ini - unixODBC driver configuration file
+/etc/odbcinst.ini, $HOME/.odbcinst.ini - unixODBC driver configuration files
 
 .SH DESCRIPTION
 \fB/etc/odbcinst.ini\fR is a configuration file for unixODBC drivers.
 
 The file can be updated by using the \fB odbcinst\fR utility (recommended)
 or edited by hand.
+
+\fB$HOME/.odbcinst.ini\fR is an optional user-specific configuration file for
+unixODBC drivers, which must be edited by hand. Drivers defined in it can be
+used in addition to those in \fB/etc/odbcinst.ini\fR. If both files contain a
+section with the same name, the section in \fB/etc/odbcinst.ini\fR is used.
+
+Paths to both configuration files can be overridden by \fIunixODBC\fR build
+options or environment variables; see \fBunixODBC\fR(7). Call
+\fBodbcinst \-j\fR to determine the configuration file paths on your system.
 
 .SH FILE FORMAT
 The general .ini file format is:

@@ -471,9 +471,12 @@ void PrintConfigInfo()
 
     printf( "unixODBC " VERSION "\n" );
 
-    *szFileName = '\0';
-    sprintf( szFileName, "%s/%s", odbcinst_system_file_path( b1 ), odbcinst_system_file_name( b2 ));
-    printf( "DRIVERS............: %s\n", szFileName ); 
+    snprintf( szFileName, sizeof szFileName, "%s/%s", odbcinst_system_file_path( b1 ), odbcinst_system_file_name( b2 ));
+    printf( "SYSTEM DRIVERS.....: %s\n", szFileName ); 
+
+    snprintf( szFileName, sizeof szFileName, "%s/%s", odbcinst_user_file_path( b1 ), odbcinst_user_file_name( b2 ));
+    printf( "USER DRIVERS.......: %s\n", szFileName );
+    printf( "                     (system drivers take precedence)\n" );
 
     *szFileName = '\0';
     _odbcinst_SystemINI( szFileName, FALSE );
@@ -486,6 +489,7 @@ void PrintConfigInfo()
     *szFileName = '\0';
     _odbcinst_UserINI( szFileName, FALSE );
     printf( "USER DATA SOURCES..: %s\n", szFileName ); 
+    printf( "                     (user data sources take precedence)\n" );
 
 	printf( "SQLULEN Size.......: %ld\n", (long) sizeof( SQLULEN )); 
 	printf( "SQLLEN Size........: %ld\n", (long) sizeof( SQLLEN )); 
