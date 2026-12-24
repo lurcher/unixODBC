@@ -21,6 +21,7 @@
     * Avoid O(N) global statement scan in __release_desc
     * Closes #249 (Reset connections for 3.8 drivers regardless of requested version)
     * Update OpenVMS support (@mmcnabb-vms)
+    * Fix ANSI SQLGetDiagField message length and termination for Unicode drivers - https://github.com/lurcher/unixODBC/issues/253
 
 
 
