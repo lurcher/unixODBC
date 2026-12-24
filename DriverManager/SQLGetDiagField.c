@@ -195,6 +195,7 @@
  **********************************************************************/
 
 #include <config.h>
+#include <limits.h>
 #include "drivermanager.h"
 
 #define ODBC30_SUBCLASS        "01S00,01S01,01S02,01S06,01S07,07S01,08S01,21S01,\
@@ -223,6 +224,78 @@ static int is_char_diag( int diag_identifier )
         default:
             return 0;
     }
+}
+
+/* The caller requests bytes in the application encoding. Fetch the whole
+ * Unicode field even for a size query; the W byte count alone cannot
+ * predict the converted size. Leave driver and manager records intact. */
+static SQLRETURN ansi_driver_message( EHEAD *head, SQLSMALLINT rec_number,
+        SQLPOINTER dest, SQLSMALLINT capacity, SQLSMALLINT *length )
+{
+    SQLWCHAR local[ SQL_MAX_MESSAGE_LENGTH + 1 ];
+    SQLWCHAR *wide = local;
+    SQLSMALLINT used = 0;
+    SQLRETURN ret;
+    int bytes = 0;
+    int size = sizeof( local );
+    char *text;
+
+    for ( ;; )
+    {
+        ret = SQLGETDIAGFIELDW( __get_connection( head ),
+                head -> handle_type, __get_driver_handle( head ),
+                rec_number, SQL_DIAG_MESSAGE_TEXT, wide,
+                (SQLSMALLINT) size, &used );
+        if ( !SQL_SUCCEEDED( ret ))
+            goto done;
+        if ( used < 0 || used % sizeof( SQLWCHAR ) )
+        {
+            ret = SQL_ERROR;
+            goto done;
+        }
+        if ( used < size )
+            break;
+
+        /* One retry for a longer, repeatable diagnostic field. */
+        if ( wide != local || used > SHRT_MAX - (int) sizeof( SQLWCHAR ) )
+        {
+            ret = SQL_ERROR;
+            goto done;
+        }
+        size = used + sizeof( SQLWCHAR );
+        wide = malloc( size );
+        if ( !wide )
+            return SQL_ERROR;
+    }
+
+    text = unicode_to_ansi_alloc( wide, used / sizeof( SQLWCHAR ),
+            __get_connection( head ), &bytes );
+    if ( !text || bytes < 0 || bytes > SHRT_MAX )
+    {
+        free( text );
+        ret = SQL_ERROR;
+        goto done;
+    }
+
+    if ( length )
+        *length = (SQLSMALLINT) bytes;
+    if ( dest )
+    {
+        if ( capacity > 0 )
+        {
+            int copied = bytes < capacity ? bytes : capacity - 1;
+            memcpy( dest, text, copied );
+            ((char *) dest)[ copied ] = 0;
+        }
+        if ( bytes >= capacity )
+            ret = SQL_SUCCESS_WITH_INFO;
+    }
+    free( text );
+
+done:
+    if ( wide != local )
+        free( wide );
+    return ret;
 }
 
 static SQLRETURN extract_sql_error_field( EHEAD *head,
@@ -542,6 +615,10 @@ static SQLRETURN extract_sql_error_field( EHEAD *head,
         {
             SQLRETURN ret;
             SQLWCHAR *s1 = NULL;
+
+            if ( diag_identifier == SQL_DIAG_MESSAGE_TEXT )
+                return ansi_driver_message( head, rec_number, diag_info_ptr,
+                        buffer_length, string_length_ptr );
 
             if ( diag_info_ptr && buffer_length > 0 )
             {
