@@ -483,6 +483,10 @@ static DMHENV __locked_alloc_env()
         char tracing_string[ 64 ];
         char tracing_file[ 64 ];
 
+#ifdef HAVE_ICONV
+        __init_client_encoding();
+#endif
+
 #if defined ( COLLECT_STATS ) && defined( HAVE_SYS_SEM_H )
         if (uodbc_open_stats(&environment->sh, UODBC_STATS_WRITE) != 0)
         {

@@ -517,9 +517,52 @@ SQLINTEGER ODBCSharedTraceFlag = 0;
  * unicode setup functions, do them on a connection basis.
  */
 
+#ifdef HAVE_ICONV
+/* __locked_alloc_env holds mutex_lists. Keep one choice for the lifetime
+ * of the manager, including shared environments and the connection pool.
+ * Only use canonical names of stateless ASCII-compatible encodings. */
+static const char *client_encoding = NULL;
+
+void __init_client_encoding( void )
+{
+    static const char *const names[] = {
+        "UTF-8", "CP1251", "CP1252", "ISO-8859-1", "ISO-8859-2",
+        "ISO-8859-5", "ISO-8859-15", "KOI8-R", "KOI8-U",
+        "EUC-JP", "EUC-KR", "BIG5", "GB18030", NULL
+    };
+    const char *name;
+    int i;
+
+    if ( client_encoding )
+        return;
+
+    client_encoding = ASCII_ENCODING;
+    if ( strcmp( ASCII_ENCODING, "auto-search" ))
+        return;
+
+    name = getenv( "ODBC_CLIENT_ENCODING" );
+    if ( !name || !*name )
+        return;
+
+    /* Do not retain a pointer into the environment or allow iconv
+     * modifiers such as //IGNORE. An invalid setting must fail closed. */
+    for ( i = 0; names[i]; ++i )
+    {
+        if ( !strcasecmp( names[i], name ))
+        {
+            client_encoding = names[i];
+            return;
+        }
+    }
+    client_encoding = "";
+}
+#endif
+
 int unicode_setup( DMHDBC connection )
 {
 #ifdef HAVE_ICONV
+    const char *narrow = client_encoding ? client_encoding : ASCII_ENCODING;
+    int overridden = strcmp( narrow, ASCII_ENCODING ) != 0;
     char ascii[ 256 ], unicode[ 256 ];
     char *be_ucode[] = { "UCS-2-INTERNAL", "UCS-2BE", "UCS-2", "ucs2", NULL };
     char *le_ucode[] = { "UCS-2-INTERNAL", "UCS-2LE", NULL };
@@ -540,6 +583,9 @@ int unicode_setup( DMHDBC connection )
     u.l = 1; 
     be = (u.c[sizeof (long) - 1] == 1);
 
+    if ( !*narrow )
+        return -1;
+    ascii[ 0 ] = unicode[ 0 ] = 0;
     mutex_iconv_entry();
 
 #if defined( HAVE_NL_LANGINFO ) && defined(HAVE_LANGINFO_CODESET)
@@ -587,7 +633,7 @@ int unicode_setup( DMHDBC connection )
      * if required find a match
      */
 
-    if ( strcmp( ASCII_ENCODING, "auto-search" ) == 0 && strcmp( connection -> unicode_string, "auto-search" ) == 0 )
+    if ( strcmp( narrow, "auto-search" ) == 0 && strcmp( connection -> unicode_string, "auto-search" ) == 0 )
     {
         /*
          * look for both
@@ -612,7 +658,7 @@ int unicode_setup( DMHDBC connection )
             }
         }
     }
-    else if ( strcmp( ASCII_ENCODING, "auto-search" ) == 0 )
+    else if ( strcmp( narrow, "auto-search" ) == 0 )
     {
         /*
          * look for ascii
@@ -640,7 +686,7 @@ int unicode_setup( DMHDBC connection )
         int i;
         iconv_t icvt;
 
-        strcpy( ascii, ASCII_ENCODING );
+        strcpy( ascii, narrow );
 
         for ( i = 0; be ? be_ucode[ i ] : le_ucode[ i ]; i ++ )
         {
@@ -654,8 +700,14 @@ int unicode_setup( DMHDBC connection )
     }
     else
     {
-        strcpy( ascii, ASCII_ENCODING );
+        strcpy( ascii, narrow );
         strcpy( unicode, connection -> unicode_string );
+    }
+
+    if ( !*ascii || !*unicode )
+    {
+        mutex_iconv_exit();
+        return overridden ? -1 : 0;
     }
 
     if ( log_info.log_flag )
@@ -679,7 +731,8 @@ int unicode_setup( DMHDBC connection )
     if ( connection -> iconv_cd_uc_to_ascii == (iconv_t)(-1) ||
             connection -> iconv_cd_ascii_to_uc ==  (iconv_t)(-1))
     {
-        return 0;
+        unicode_shutdown( connection );
+        return overridden ? -1 : 0;
     }
     else
     {

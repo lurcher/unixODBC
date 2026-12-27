@@ -33,6 +33,19 @@ Sets the library name for the UI. The final name that is searched for is
 evaluated as "lib$ODBCINSTUI". By default, this variable is set to 'odbcinstQ4',
 so the resulting library name is 'libodbcinstQ4'.
 
+.IP \fBODBC_CLIENT_ENCODING
+Selects the narrow encoding for driver manager iconv conversions on
+auto-search builds. Set it before allocating the first environment. The
+choice is shared by all environments and pooled connections. An unset
+or empty variable retains automatic detection. An explicit build time
+character encoding takes precedence. Builds without iconv ignore this setting.
+.IP
+Accepted names are UTF-8, CP1251, CP1252, ISO-8859-1, ISO-8859-2,
+ISO-8859-5, ISO-8859-15, KOI8-R, KOI8-U, EUC-JP, EUC-KR, BIG5 and
+GB18030. Both conversion directions must be available. An invalid choice
+or unavailable pair fails the connection with SQLSTATE HY000. This does
+not change the driver's wide encoding or convert bound SQL_C_CHAR data.
+
 .IP \fBODBCSEARCH
 Sets the configuration mode and determines where to look for configuration
 files. This variable must be set to one of ODBC_SYSTEM_DSN, ODBC_USER_DSN or
