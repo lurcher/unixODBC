@@ -415,7 +415,7 @@ SQLRETURN SQLDriverConnectW(
 			!__get_attribute_value( &con_struct, "FILEDSN" ))
 		{
 			int ret;
-			SQLWCHAR returned_wdsn[ 1025 ];
+			SQLWCHAR returned_wdsn[ 1025 ] = { 0 };
 			SQLCHAR *prefix, *target, returned_dsn[ 1025 ];
 
 			/*
@@ -425,7 +425,8 @@ SQLRETURN SQLDriverConnectW(
 			ret = _SQLDriverConnectPromptW( hwnd, returned_wdsn, sizeof( returned_wdsn ));
 			if ( !ret || returned_wdsn[ 0 ] == 0 ) 
 			{
-        		__append_pair( &con_struct, "DSN", "DEFAULT" );
+				__release_conn( &con_struct );
+				return function_return_nodrv( SQL_HANDLE_DBC, connection, SQL_NO_DATA );
 			}
 			else 
 			{

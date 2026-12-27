@@ -859,7 +859,7 @@ SQLRETURN SQLDriverConnect(
 			!__get_attribute_value( &con_struct, "FILEDSN" ))
 		{
 			int ret;
-			SQLCHAR returned_dsn[ 1025 ], *prefix, *target;
+			SQLCHAR returned_dsn[ 1025 ] = { 0 }, *prefix, *target;
 
 			/*
 			 * try and call GUI to obtain a DSN
@@ -868,7 +868,8 @@ SQLRETURN SQLDriverConnect(
 			ret = _SQLDriverConnectPrompt( hwnd, returned_dsn, sizeof( returned_dsn ));
 			if ( !ret || returned_dsn[ 0 ] == '\0' ) 
 			{
-        		__append_pair( &con_struct, "DSN", "DEFAULT" );
+				__release_conn( &con_struct );
+				return function_return_nodrv( SQL_HANDLE_DBC, connection, SQL_NO_DATA );
 			}
 			else 
 			{
