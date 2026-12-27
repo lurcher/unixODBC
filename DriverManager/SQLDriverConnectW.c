@@ -423,10 +423,16 @@ SQLRETURN SQLDriverConnectW(
 			 */
 
 			ret = _SQLDriverConnectPromptW( hwnd, returned_wdsn, sizeof( returned_wdsn ));
-			if ( !ret || returned_wdsn[ 0 ] == 0 ) 
+			if ( !ret )
 			{
 				__release_conn( &con_struct );
 				return function_return_nodrv( SQL_HANDLE_DBC, connection, SQL_NO_DATA );
+			}
+
+			/* A successful prompt with an empty name selects the default DSN. */
+			if ( !returned_wdsn[ 0 ] )
+			{
+				__append_pair( &con_struct, "DSN", "DEFAULT" );
 			}
 			else 
 			{
