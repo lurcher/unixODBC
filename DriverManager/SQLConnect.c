@@ -4031,10 +4031,10 @@ int add_to_pool ( DMHDBC connection, CPOOLHEAD *pooh )
     strcpy( ptr -> connection.probe_sql, connection -> probe_sql );
 
 #ifdef HAVE_ICONV
+    /* The active connection borrows these descriptors until return_to_pool(),
+     * just as it does on subsequent checkouts in search_for_pool(). */
     ptr -> connection.iconv_cd_uc_to_ascii = connection -> iconv_cd_uc_to_ascii;
     ptr -> connection.iconv_cd_ascii_to_uc = connection -> iconv_cd_ascii_to_uc;
-    connection -> iconv_cd_uc_to_ascii = (iconv_t) -1;
-    connection -> iconv_cd_ascii_to_uc = (iconv_t) -1;
 #endif
 
     /*
