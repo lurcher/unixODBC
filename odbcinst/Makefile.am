@@ -54,6 +54,7 @@ libodbcinst_la_SOURCES = \
 	SQLSetConfigMode.c \
 	SQLValidDSN.c \
 	SQLWriteDSNToIni.c \
+	atomic_file_dsn.c atomic_file_dsn.h \
 	SQLWriteFileDSN.c \
 	SQLWritePrivateProfileString.c \
 	SQLInstallODBC.c \
@@ -99,6 +100,7 @@ libodbcinstlc_la_SOURCES = \
 	SQLSetConfigMode.c \
 	SQLValidDSN.c \
 	SQLWriteDSNToIni.c \
+	atomic_file_dsn.c atomic_file_dsn.h \
 	SQLWriteFileDSN.c \
 	SQLWritePrivateProfileString.c \
 	_logging.c \

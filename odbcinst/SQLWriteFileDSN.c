@@ -11,11 +11,58 @@
 #include <config.h>
 #include <odbcinstext.h>
 
+#ifdef ENABLE_ATOMIC_FILE_DSN
+#include "atomic_file_dsn.h"
+
+struct file_change
+{
+    char *section, *key, *value;
+};
+
+static int edit_file_key( HINI ini, void *data )
+{
+    struct file_change *c = data;
+    int section = iniObjectSeek( ini, c -> section ) == INI_SUCCESS;
+
+    if ( !c -> key )
+        return !section || iniObjectDelete( ini ) == INI_SUCCESS;
+    if ( !c -> value )
+        return iniPropertySeek( ini, c -> section, c -> key, "" ) != INI_SUCCESS ||
+                iniPropertyDelete( ini ) == INI_SUCCESS;
+    if ( !section && iniObjectInsert( ini, c -> section ) != INI_SUCCESS )
+        return 0;
+    if ( iniPropertySeek( ini, c -> section, c -> key, "" ) == INI_SUCCESS )
+        return iniPropertyUpdate( ini, c -> key, c -> value ) == INI_SUCCESS;
+    return iniObjectSeek( ini, c -> section ) == INI_SUCCESS &&
+            iniPropertyInsert( ini, c -> key, c -> value ) == INI_SUCCESS;
+}
+#endif
+
 BOOL SQLWriteFileDSN(			LPCSTR	pszFileName,
 								LPCSTR	pszAppName,
 								LPCSTR	pszKeyName,
 								LPCSTR	pszString )
 {
+#ifdef ENABLE_ATOMIC_FILE_DSN
+    struct file_change change;
+    if ( !pszFileName || !pszAppName || ( !pszKeyName && pszString ) ||
+            strlen( pszAppName ) >= INI_MAX_OBJECT_NAME ||
+            ( pszKeyName && strlen( pszKeyName ) >= INI_MAX_PROPERTY_NAME ) ||
+            ( pszString && strlen( pszKeyName ) + strlen( pszString ) + 2 >= INI_MAX_LINE ))
+    {
+        inst_logPushMsg( __FILE__, __FILE__, __LINE__, LOG_CRITICAL, ODBC_ERROR_INVALID_PATH, "" );
+        return FALSE;
+    }
+    change.section = (char *) pszAppName;
+    change.key = (char *) pszKeyName;
+    change.value = (char *) pszString;
+    if ( !__update_file_dsn( pszFileName, edit_file_key, &change ))
+    {
+        inst_logPushMsg( __FILE__, __FILE__, __LINE__, LOG_CRITICAL, ODBC_ERROR_REQUEST_FAILED, "" );
+        return FALSE;
+    }
+    return TRUE;
+#else
 	HINI	hIni;
 	char	szFileName[ODBC_FILENAME_MAX+7];
 
@@ -98,6 +145,7 @@ BOOL SQLWriteFileDSN(			LPCSTR	pszFileName,
 	iniClose( hIni );
 
 	return TRUE;
+#endif
 }
 
 BOOL INSTAPI SQLWriteFileDSNW(LPCWSTR  lpszFileName,
