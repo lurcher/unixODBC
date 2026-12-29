@@ -10,7 +10,7 @@
  *
  * pszPathOut	This lacks some smarts. I will pass pszPathIn
  *				back here or, if pszPathIn=NULL, I will default
- *				to /usr/lib
+ *				to the INI file directory.
  *
  **************************************************
  * This code was created by Peter Harvey @ CodeByDesign.
@@ -37,6 +37,7 @@ BOOL SQLInstallDriverEx(		LPCSTR	pszDriver,
 	char	szPropertyName[INI_MAX_PROPERTY_NAME+1];
 	char	szValue[INI_MAX_PROPERTY_VALUE+1];
     char    szIniName[ ODBC_FILENAME_MAX * 2 + 1 ];
+    char    szPath[ODBC_FILENAME_MAX + 1];
 
 	BOOL	bInsertUsageCount;
 	int		nElement;
@@ -58,24 +59,18 @@ BOOL SQLInstallDriverEx(		LPCSTR	pszDriver,
 		return FALSE;
 	}
 
+    /* Format input path before clearing output buffer, in case caller passes
+     * the same buffer for both. */
+    snprintf( szPath, sizeof szPath, "%s",
+            pszPathIn ? pszPathIn : odbcinst_system_file_path( b1 ));
+
 	memset( pszPathOut, '\0', nPathOutMax );
 
-    if ( pszPathIn )
-    {
 #ifdef VMS
-        snprintf( szIniName, sizeof(szIniName), "%s:%s", pszPathIn, odbcinst_system_file_name( b2 ) );
+    snprintf( szIniName, sizeof(szIniName), "%s:%s", szPath, odbcinst_system_file_name( b2 ) );
 #else
-        snprintf( szIniName, sizeof(szIniName), "%s/%s", pszPathIn, odbcinst_system_file_name( b2 ) );
+    snprintf( szIniName, sizeof(szIniName), "%s/%s", szPath, odbcinst_system_file_name( b2 ) );
 #endif
-    }
-    else
-    {
-#ifdef VMS
-        sprintf( szIniName, "%s:%s", odbcinst_system_file_path( b1 ), odbcinst_system_file_name( b2 ) );
-#else
-        sprintf( szIniName, "%s/%s", odbcinst_system_file_path( b1 ), odbcinst_system_file_name( b2 ) );
-#endif
-    }
 
 	/* PROCESS ODBC INST INI FILE */
 
@@ -162,47 +157,14 @@ BOOL SQLInstallDriverEx(		LPCSTR	pszDriver,
 	iniClose( hIni );
 
 	/* OK, SO WHATS LEFT? */
-	if ( pszPathIn == NULL )
+    if ( nPathOutMax > 0 )
     {
-        if ( pszPathOut )
-        {
-            if ( strlen( odbcinst_system_file_path( b1 )) < nPathOutMax )
-            {
-                strcpy( pszPathOut, odbcinst_system_file_path( b1 ));
-            }
-            else
-            {
-                strncpy( pszPathOut, odbcinst_system_file_path( b1 ), nPathOutMax );
-                pszPathOut[ nPathOutMax - 1 ] = '\0';
-            }
-        }
-    }
-	else
-    {
-        if ( pszPathOut && nPathOutMax > 0 )
-        {
-            if ( strlen( pszPathIn ) < nPathOutMax )
-            {
-                strcpy( pszPathOut, pszPathIn );
-            }
-            else
-            {
-                strncpy( pszPathOut, pszPathIn, nPathOutMax );
-                pszPathOut[ nPathOutMax - 1 ] = '\0';
-            }
-        }
+        snprintf( pszPathOut, nPathOutMax, "%s", szPath );
     }
 
 	if ( pnPathOut != NULL )
     {
-        if (  pszPathIn == NULL )
-        {
-            *pnPathOut = strlen( odbcinst_system_file_path( b1 ));
-        }
-        else
-        {
-            *pnPathOut = strlen( pszPathIn );
-        }
+        *pnPathOut = strlen( szPath );
     }
 	
 	if ( pnUsageCount != NULL )
