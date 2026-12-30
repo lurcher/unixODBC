@@ -180,7 +180,8 @@ SQLRETURN SQLGetConnectOption( SQLHDBC connection_handle,
 
         if ( log_info.log_file_name )
         {
-            strcpy( value, log_info.log_file_name );
+            /* ODBC 2 assumes SQL_MAX_OPTION_STRING_LENGTH + 1 bytes */
+            snprintf( value, SQL_MAX_OPTION_STRING_LENGTH + 1, "%s", log_info.log_file_name );
         }
         else
         {
