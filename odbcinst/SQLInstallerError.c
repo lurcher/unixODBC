@@ -173,7 +173,7 @@ SQLRETURN   INSTAPI SQLInstallerErrorW(WORD iError,
 
 		if ( msg && lpszErrorMsg )
 		{
-			_single_copy_to_wide( lpszErrorMsg, msg, len + 1 );
+			_single_copy_to_wide( lpszErrorMsg, msg, len );
 		}
 	}
 	else if ( ret == SQL_SUCCESS_WITH_INFO )

@@ -146,7 +146,7 @@ BOOL INSTAPI SQLConfigDriver(HWND hwndParent,
 	SQLWCHAR *args;
 	SQLWCHAR *msg;
 	BOOL ret;
-	WORD len;
+	WORD len = 0;
 	int iswide;
 
     inst_logClear();
@@ -191,7 +191,14 @@ BOOL INSTAPI SQLConfigDriver(HWND hwndParent,
 	{
 		if ( ret && msg )
 		{
-			_single_copy_from_wide((SQLCHAR*) lpszMsg, msg, len + 1 );
+			/*
+			 * len is the length of the driver's whole message, which can
+			 * exceed cbMsgMax when the message was truncated. Copy at
+			 * most cbMsgMax characters; _single_copy_from_wide also copies
+			 * the terminator that follows them.
+			 */
+			_single_copy_from_wide((SQLCHAR*) lpszMsg, msg,
+					len < cbMsgMax ? len : cbMsgMax );
 		}
 	}
 	else 
@@ -222,7 +229,7 @@ BOOL INSTAPI SQLConfigDriverW(HWND hwndParent,
 	char *args;
 	char *msg;
 	BOOL ret;
-	WORD len;
+	WORD len = 0;
 	int iswide;
 
     inst_logClear();
@@ -273,7 +280,7 @@ BOOL INSTAPI SQLConfigDriverW(HWND hwndParent,
 	{
 		if ( ret && msg )
 		{
-			_single_copy_to_wide( lpszMsg, msg, len + 1 );
+			_single_copy_to_wide( lpszMsg, msg, strlen( msg ));
 		}
 	}
 	

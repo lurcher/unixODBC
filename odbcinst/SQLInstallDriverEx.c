@@ -186,7 +186,7 @@ BOOL INSTAPI SQLInstallDriverExW(LPCWSTR lpszDriver,
 	char *drv;
 	char *pth;
 	char *pout;
-	WORD len;
+	WORD len = 0;
 	BOOL ret;
 
     inst_logClear();
@@ -216,7 +216,8 @@ BOOL INSTAPI SQLInstallDriverExW(LPCWSTR lpszDriver,
 	{
 		if ( pout && lpszPathOut )
 		{
-			_single_copy_to_wide( lpszPathOut, pout, len + 1 );
+			/* len is the untruncated length; copy what fitted, plus terminator */
+			_single_copy_to_wide( lpszPathOut, pout, strlen( pout ));
 		}
 	}
 

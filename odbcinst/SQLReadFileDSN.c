@@ -228,7 +228,7 @@ BOOL INSTAPI  SQLReadFileDSNW(LPCWSTR  lpszFileName,
     char *app;
     char *key;
     char *str;
-    WORD len;
+    WORD len = 0;
     BOOL ret;
 
     inst_logClear();
@@ -259,7 +259,7 @@ BOOL INSTAPI  SQLReadFileDSNW(LPCWSTR  lpszFileName,
     {
         if ( str && lpszString )
         {
-            len = _single_copy_to_wide( lpszString, str, len + 1 );
+            len = _single_copy_to_wide( lpszString, str, len );
         }
     }
 
