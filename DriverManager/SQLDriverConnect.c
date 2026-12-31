@@ -1905,6 +1905,8 @@ retry:
     {
         if ( SQL_SUCCEEDED( ret_from_connect ))
         {
+            int saved;
+
             __parse_connection_string_ex( &con_struct,
                     (char*)conn_str_out, conn_str_out_max, 0 );
 
@@ -1912,15 +1914,15 @@ retry:
              * remove them
              */
 
-            SQLWriteFileDSN( savefile, "ODBC", NULL, NULL );
+            saved = SQLWriteFileDSN( savefile, "ODBC", NULL, NULL );
 
-            if ( con_struct.count )
+            if ( saved && con_struct.count )
             {
                 int has_driver = 0;
                 struct con_pair *cp;
 
                 cp = con_struct.list;
-                while( cp )
+                while ( saved && cp )
                 {
                     if ( strcasecmp( cp -> keyword, "PWD" ) == 0 )
                     {
@@ -1951,14 +1953,21 @@ retry:
                     {
                         has_driver = 1;
                     }
-                    SQLWriteFileDSN( savefile, "ODBC", cp -> keyword, cp -> attribute );
+                    saved = SQLWriteFileDSN( savefile, "ODBC", cp -> keyword, cp -> attribute );
                     cp = cp -> next;
                 }
 
-                if ( !has_driver )
+                if ( saved && !has_driver )
                 {
-                    SQLWriteFileDSN( savefile, "ODBC", "Driver", driver_name );
+                    saved = SQLWriteFileDSN( savefile, "ODBC", "Driver", driver_name );
                 }
+            }
+
+            if ( !saved )
+            {
+                __post_internal_error_ex( &connection -> error, (SQLCHAR *) "01S08", 0,
+                        (SQLCHAR *) "Error saving file DSN", SUBCLASS_ISO, SUBCLASS_ODBC );
+                warnings = 1;
             }
 
             __release_conn( &con_struct );
