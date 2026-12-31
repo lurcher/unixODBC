@@ -521,11 +521,11 @@ int unicode_setup( DMHDBC connection )
 {
 #ifdef HAVE_ICONV
     char ascii[ 256 ], unicode[ 256 ];
-    char *be_ucode[] = { "UCS-2-INTERNAL", "UCS-2BE", "UCS-2", "ucs2", NULL };
-    char *le_ucode[] = { "UCS-2-INTERNAL", "UCS-2LE", NULL };
+    char *be_ucode[] = { "UTF-16BE", "UCS-2-INTERNAL", "UCS-2BE", "UCS-2", "ucs2", NULL };
+    char *le_ucode[] = { "UTF-16LE", "UCS-2-INTERNAL", "UCS-2LE", NULL };
     char *asc[] = { "char", "char", "ISO8859-1", "ISO-8859-1", "8859-1", "iso8859_1", "ASCII", NULL };
     union { long l; char c[sizeof (long)]; } u;
-    int be;
+    char **ucode;
 
     if ( connection -> iconv_cd_uc_to_ascii != (iconv_t)(-1) &&
          connection -> iconv_cd_ascii_to_uc != (iconv_t)(-1))
@@ -538,7 +538,12 @@ int unicode_setup( DMHDBC connection )
      */
 
     u.l = 1; 
-    be = (u.c[sizeof (long) - 1] == 1);
+    ucode = u.c[sizeof (long) - 1] == 1 ? be_ucode : le_ucode;
+
+    /* Prefer UTF-16 for two-byte SQLWCHAR so iconv accepts surrogate pairs.
+     * Keep the previous search order for other SQLWCHAR sizes. */
+    if ( sizeof( SQLWCHAR ) != 2 )
+        ++ucode;
 
     mutex_iconv_entry();
 
@@ -598,14 +603,14 @@ int unicode_setup( DMHDBC connection )
         ascii[ 0 ] = '\0';
         unicode[ 0 ] = '\0';
 
-        for ( i = found = 0; ( be ? be_ucode[ i ] : le_ucode[ i ] ) != NULL && !found; i ++ )
+        for ( i = found = 0; ucode[ i ] != NULL && !found; i ++ )
         {
             for ( j = 0; asc[ j ] && !found; j ++ )
             {
-                if (( icvt = iconv_open( asc[ j ], be ? be_ucode[ i ] : le_ucode[ i ] )) != ((iconv_t) -1 ) )
+                if (( icvt = iconv_open( asc[ j ], ucode[ i ] )) != ((iconv_t) -1 ) )
                 {
                     strcpy( ascii, asc[ j ] );
-                    strcpy( unicode, be ? be_ucode[ i ] : le_ucode[ i ] );
+                    strcpy( unicode, ucode[ i ] );
                     iconv_close( icvt );
                     found = 1;
                 }
@@ -642,11 +647,11 @@ int unicode_setup( DMHDBC connection )
 
         strcpy( ascii, ASCII_ENCODING );
 
-        for ( i = 0; be ? be_ucode[ i ] : le_ucode[ i ]; i ++ )
+        for ( i = 0; ucode[ i ]; i ++ )
         {
-            if (( icvt = iconv_open( ascii, be ? be_ucode[ i ] : le_ucode[ i ] )) != ((iconv_t) -1 ) )
+            if (( icvt = iconv_open( ascii, ucode[ i ] )) != ((iconv_t) -1 ) )
             {
-                strcpy( unicode, be ? be_ucode[ i ] : le_ucode[ i ] );
+                strcpy( unicode, ucode[ i ] );
                 iconv_close( icvt );
                 break;
             }
