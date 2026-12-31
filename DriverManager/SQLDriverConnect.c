@@ -702,6 +702,7 @@ SQLRETURN SQLDriverConnect(
     SQLCHAR local_out_conection[ 2048 ];
     char *save_filedsn;
     int warnings = 0;
+    int use_pool;
     CPOOLHEAD *pooh = 0;
 
     /*
@@ -898,9 +899,15 @@ SQLRETURN SQLDriverConnect(
      * can we find a pooled connection to use here ?
      */
 
+    /* A file name alone cannot identify the current connection settings.
+     * A pool hit would also skip the requested SAVEFILE operation. */
+    use_pool = pooling_enabled &&
+               !__get_attribute_value( &con_struct, "FILEDSN" ) &&
+               !__get_attribute_value( &con_struct, "SAVEFILE" );
+
     connection -> pooled_connection = NULL;
 
-    if ( pooling_enabled )
+    if ( use_pool )
     {
         int retpool;
         int retrying = 0;
@@ -1019,7 +1026,7 @@ retry:
      * else save the info for later
      */
 
-    if ( pooling_enabled )
+    if ( use_pool )
     {
         connection -> dsn_length = 0;
 
@@ -1979,7 +1986,12 @@ retry:
         ret_from_connect = SQL_SUCCESS_WITH_INFO;
     }
 
-    if ( pooling_enabled && !add_to_pool( connection, pooh ) )
+    if ( !use_pool )
+    {
+        /* SQLDisconnect also checks the driver's CPTimeout. */
+        connection -> pooling_timeout = 0;
+    }
+    else if ( !add_to_pool( connection, pooh ) )
     {
         pool_unreserve( pooh );
     }
