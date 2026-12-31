@@ -77,7 +77,6 @@ BOOL SQLWriteFileDSN(			LPCSTR	pszFileName,
 		/* update entry */
 		if ( iniPropertySeek( hIni, (char *)pszAppName, (char *)pszKeyName, "" ) == INI_SUCCESS )
 		{
-			iniObjectSeek( hIni, (char *)pszAppName );
 			iniPropertyUpdate( hIni, (char *)pszKeyName, (char *)pszString );
 		}
 		/* add entry */
