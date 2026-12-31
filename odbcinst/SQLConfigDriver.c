@@ -71,8 +71,8 @@ static BOOL SQLConfigDriverWide( HWND	hWnd,
 	}
 
 #ifdef PLATFORM64
-	if ( iniPropertySeek( hIni, (char *)pszDriver, "Setup64", "" ) == INI_SUCCESS || 
-				iniPropertySeek( hIni, (char *)pszDriver, "Setup", "" ) == INI_SUCCESS )
+	if ( iniPropertySeek( hIni, (char *)pszDriver, "Setup64", "" ) != INI_SUCCESS && 
+				iniPropertySeek( hIni, (char *)pszDriver, "Setup", "" ) != INI_SUCCESS )
 #else
 	if ( iniPropertySeek( hIni, (char *)pszDriver, "Setup", "" ) != INI_SUCCESS )
 #endif
