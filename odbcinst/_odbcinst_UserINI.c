@@ -52,21 +52,19 @@ BOOL _odbcinst_UserINI( char *pszFileName, BOOL bVerify )
 BOOL _odbcinst_UserINI( char *pszFileName, BOOL bVerify )
 {
     FILE            *hFile;
-    char            *szEnv_INIUSER              = getenv("ODBCINI");
+    char            *szEnv_INIUSER;
 #ifdef HAVE_GETUID
     uid_t           nUserID                     = getuid();
 #else
     uid_t           nUserID                     = 0;
 #endif
     struct passwd   *pPasswd                    = NULL;
-    char            *pHomeDir                   = NULL;
 #ifdef HAVE_GETPWUID_R
     char            buf[ 1024 ];
     struct passwd   pwent;
     struct passwd   *pwentp;
 #endif
 
-    pHomeDir    = "/home";                              
 #ifdef HAVE_GETPWUID_R
 #ifdef HAVE_FUNC_GETPWUID_R_4
     pPasswd = getpwuid_r( nUserID, &pwent, buf, sizeof( buf ));
@@ -83,21 +81,26 @@ BOOL _odbcinst_UserINI( char *pszFileName, BOOL bVerify )
 
     pszFileName[0] = '\0';
 
-#ifdef HAVE_PWD_H
-    if ( pPasswd != NULL )
-        if ( ( char *)pPasswd->pw_dir != NULL )
-            pHomeDir    = pPasswd->pw_dir;
-#else
-    pHomeDir = getenv("HOME");
-#endif
-
+    /* getenv() result may be invalidated by subsequent getenv("HOME") */
+    szEnv_INIUSER = getenv("ODBCINI");
     if ( szEnv_INIUSER )
     {
-        strncpy( pszFileName, szEnv_INIUSER, ODBC_FILENAME_MAX );
+        snprintf( pszFileName, ODBC_FILENAME_MAX + 1, "%s", szEnv_INIUSER );
     }
+
     if ( pszFileName[0] == '\0' )
     {
-        sprintf( pszFileName, "%s%s", pHomeDir, "/.odbc.ini" );
+        char *pHomeDir = NULL;
+
+#ifdef HAVE_PWD_H
+        if ( pPasswd != NULL )
+            if ( ( char *)pPasswd->pw_dir != NULL )
+                pHomeDir    = pPasswd->pw_dir;
+#else
+        pHomeDir = getenv("HOME");
+#endif
+
+        snprintf( pszFileName, ODBC_FILENAME_MAX + 1, "%s/.odbc.ini", pHomeDir ? pHomeDir : "/home" );
     }
 
 #ifdef DHAVE_ENDPWENT

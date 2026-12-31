@@ -119,7 +119,12 @@ SQLRETURN SQLGetConnectOptionW( SQLHDBC connection_handle,
 
         if ( log_info.log_file_name )
         {
-            ansi_to_unicode_copy( value, log_info.log_file_name, SQL_NTS, connection, NULL );
+            /* ODBC 2 assumes SQL_MAX_OPTION_STRING_LENGTH + 1 characters */
+            size_t len = strlen( log_info.log_file_name );
+
+            if ( len > SQL_MAX_OPTION_STRING_LENGTH )
+                len = SQL_MAX_OPTION_STRING_LENGTH;
+            ansi_to_unicode_copy( value, log_info.log_file_name, len, connection, NULL );
         }
         else
         {
