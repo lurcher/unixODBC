@@ -125,7 +125,12 @@
 
 #include <config.h>
 #include <string.h>
+#include <limits.h>
+#include <ctype.h>
 #include "drivermanager.h"
+#ifdef ENABLE_ATOMIC_FILE_DSN
+#include "../odbcinst/atomic_file_dsn.h"
+#endif
 
 /*
  * connection pooling stuff
@@ -198,7 +203,401 @@ int got_driver = 0;    /* if we have a DRIVER or FILEDSN then ignore any DSN */
     return 0;
 }
 
-SQLRETURN SQLDriverConnectW(
+/* Keep file processing separate from the application's output buffer.
+ * The public entry point owns these allocations across all exit paths. */
+struct file_request
+{
+    SQLWCHAR *input, *output;
+    SQLSMALLINT length;
+    char save[ ODBC_FILENAME_MAX + 1 ];
+    int invalid_save;
+};
+
+/* Use UTF-8 for intermediate attributes. No driver has been selected yet.
+ * Narrow file data outside ASCII requires an explicitly UTF-8 INI build. */
+static int file_text_ok( const char *s )
+{
+#ifndef WITH_UTF8_INI
+    while ( *s )
+        if ( (unsigned char) *s++ > 127 )
+            return 0;
+#endif
+    return 1;
+}
+
+static void *file_convert( int to_utf8, const void *src, size_t count )
+{
+    size_t bytes = 4 * count + sizeof( SQLWCHAR );
+    char *result = calloc( 1, bytes );
+    if ( !result )
+        return NULL;
+#ifdef HAVE_ICONV
+    {
+        unsigned short one = 1;
+        int le = *(unsigned char *)&one;
+        const char *wide = sizeof( SQLWCHAR ) == 2 ?
+                ( le ? "UTF-16LE" : "UTF-16BE" ) : ( le ? "UTF-32LE" : "UTF-32BE" );
+        iconv_t cd = to_utf8 ? iconv_open( "UTF-8", wide ) : iconv_open( wide, "UTF-8" );
+        ICONV_CONST char *in = (ICONV_CONST char *)src;
+        char *out = result;
+        size_t remaining = to_utf8 ? count * sizeof( SQLWCHAR ) : count;
+        size_t available = bytes - sizeof( SQLWCHAR );
+        if ( cd != (iconv_t)-1 )
+        {
+            size_t rc = iconv( cd, &in, &remaining, &out, &available );
+            iconv_close( cd );
+            if ( !rc && !remaining )
+                return result;
+        }
+    }
+#else
+    {
+        size_t i;
+        for ( i = 0; i < count; i++ )
+        {
+            unsigned int c = to_utf8 ? ((const SQLWCHAR *)src)[ i ] :
+                    ((const unsigned char *)src)[ i ];
+            if ( c > 127 )
+                break;
+            if ( to_utf8 )
+                result[ i ] = c;
+            else
+                ((SQLWCHAR *)result)[ i ] = c;
+        }
+        if ( i == count )
+            return result;
+    }
+#endif
+    free( result );
+    return NULL;
+}
+
+static int file_path( char *dest, const char *name )
+{
+    size_t n;
+    char dir[ ODBC_FILENAME_MAX + 1 ] = "";
+    if ( !*name || !file_text_ok( name ))
+        return 0;
+    if ( *name != '/' && !_odbcinst_FileINI( dir ))
+        return 0;
+    n = strlen( name );
+    if ( strlen( dir ) + n + 5 >= ODBC_FILENAME_MAX )
+        return 0;
+    strcpy( dest, dir );
+    if ( *name != '/' )
+        strcat( dest, "/" );
+    strcat( dest, name );
+    if ( n < 4 || strcmp( name + n - 4, ".dsn" ))
+        strcat( dest, ".dsn" );
+    return 1;
+}
+
+static int file_control( const char *key )
+{
+    return !strcasecmp( key, "FILEDSN" ) || !strcasecmp( key, "SAVEFILE" );
+}
+
+/* Match file keywords without narrowing a non-file connection string. */
+static int file_candidate( const SQLWCHAR *s, int len )
+{
+    int i;
+    for ( i = 0; i + 8 <= len; ++i )
+    {
+        const char *key;
+        int j;
+        if ( s[i] == 'F' || s[i] == 'f' )
+            key = "FILEDSN=";
+        else if ( s[i] == 'S' || s[i] == 's' )
+            key = "SAVEFILE=";
+        else
+            continue;
+        for ( j = 0; key[j] && i+j < len && s[i+j] < 128 &&
+                toupper( (unsigned char)s[i+j] ) == key[j]; j++ )
+            ;
+        if ( !key[j] )
+            return 1;
+    }
+    return 0;
+}
+
+static int load_file_attributes( struct con_struct *attrs, const char *name )
+{
+    char path[ ODBC_FILENAME_MAX + 1 ];
+    HINI ini = NULL;
+    HINIPROPERTY prop;
+    char *driver = __get_attribute_value( attrs, "DRIVER" );
+    char *file_driver = NULL;
+    int rc = ERROR_IM012;
+
+    if ( !file_path( path, name ))
+        return ERROR_HY000;
+#ifdef __OS2__
+    if ( iniOpen( &ini, path, "#;", '[', ']', '=', FALSE, 0L ) != INI_SUCCESS )
+#else
+    if ( iniOpen( &ini, path, "#;", '[', ']', '=', FALSE ) != INI_SUCCESS )
+#endif
+        return ERROR_HY000;
+    if ( iniObjectSeek( ini, "ODBC" ) != INI_SUCCESS )
+        goto done;
+
+    prop = ini -> hCurObject -> hFirstProperty;
+    if ( prop && !prop -> pNext && !strcasecmp( prop -> szName, "DSN" ) &&
+            *prop -> szValue && file_text_ok( prop -> szValue ))
+    {
+        if ( !driver )
+            __append_pair( attrs, "DSN", prop -> szValue );
+        rc = 0;
+        goto done;
+    }
+    for ( ; prop; prop = prop -> pNext )
+    {
+        if ( !strcasecmp( prop -> szName, "DRIVER" ))
+        {
+            file_driver = prop -> szValue;
+            break;
+        }
+    }
+    if ( !file_driver || !*file_driver )
+        goto done;
+    rc = 0;
+    if ( driver && strcasecmp( driver, file_driver ))
+        goto done;
+    for ( prop = ini -> hCurObject -> hFirstProperty; prop; prop = prop -> pNext )
+    {
+        char *key = prop -> szName;
+        if ( file_control( key ) || !strcasecmp( key, "DSN" ) ||
+                __get_attribute_value( attrs, key ))
+            continue;
+        if ( !file_text_ok( key ) || !file_text_ok( prop -> szValue ) ||
+                strpbrk( key, ";={}" ))
+        {
+            rc = ERROR_HY000;
+            break;
+        }
+        __append_pair( attrs, key, prop -> szValue );
+    }
+done:
+    iniClose( ini );
+    return rc;
+}
+
+/* Escape braced values, including literal closing braces. */
+static SQLWCHAR *file_driver_input( struct con_struct *attrs )
+{
+    struct con_pair *pair;
+    size_t capacity = 1;
+    char *text, *p;
+    SQLWCHAR *result;
+    for ( pair = attrs -> list; pair; pair = pair -> next )
+    {
+        if ( !file_control( pair -> keyword ))
+            capacity += strlen( pair -> keyword ) + 2 * strlen( pair -> attribute ) + 4;
+    }
+    text = malloc( capacity );
+    if ( !text )
+        return NULL;
+    p = text;
+    for ( pair = attrs -> list; pair; pair = pair -> next )
+    {
+        char *s = pair -> attribute;
+        int brace = *s && (strpbrk( s, ";{}" ) || *s == ' ' || s[strlen(s)-1] == ' ');
+        if ( file_control( pair -> keyword ))
+            continue;
+        strcpy( p, pair -> keyword );
+        p += strlen( p );
+        *p++ = '=';
+        if ( brace )
+            *p++ = '{';
+        while ( *s )
+        {
+            if ( *s == '}' )
+                *p++ = '}';
+            *p++ = *s++;
+        }
+        if ( brace )
+            *p++ = '}';
+        *p++ = ';';
+    }
+    result = file_convert( 0, text, p - text );
+    free( text );
+    return result;
+}
+
+/* Return 1 for file requests, 0 for ordinary requests, -1 on error. */
+static int prepare_file_request( DMHDBC dbc, struct file_request *file,
+        struct con_struct *attrs, SQLWCHAR *input, int length, int completion )
+{
+    char *text, *source, *dest, *driver;
+    int error = ERROR_HY000;
+
+    if ( !input )
+        return 0;
+    if ( length == SQL_NTS )
+        length = wide_strlen( input );
+    if ( !file_candidate( input, length ))
+        return 0;
+    if ( length > SHRT_MAX )
+    {
+        __post_internal_error( &dbc -> error, ERROR_HY090, NULL,
+                dbc -> environment -> requested_version );
+        return -1;
+    }
+    text = file_convert( 1, input, length );
+    if ( !text )
+    {
+        __post_internal_error( &dbc -> error, ERROR_HY000, "Cannot convert file DSN input",
+                dbc -> environment -> requested_version );
+        return -1;
+    }
+    __parse_connection_string( attrs, text, SQL_NTS );
+    free( text );
+    source = __get_attribute_value( attrs, "FILEDSN" );
+    dest = __get_attribute_value( attrs, "SAVEFILE" );
+    if ( !source && !dest )
+    {
+        __release_conn( attrs );
+        return 0;
+    }
+
+    /* Do not silently overwrite an interactive destination. */
+    if ( completion != SQL_DRIVER_NOPROMPT )
+    {
+        error = ERROR_HYC00;
+        goto failed;
+    }
+    driver = __get_attribute_value( attrs, "DRIVER" );
+    if ( dest && !driver && !source )
+        file -> invalid_save = 1;
+    else if ( dest && !file_path( file -> save, dest ))
+        goto failed;
+    if ( source )
+    {
+        error = load_file_attributes( attrs, source );
+        if ( error )
+            goto failed;
+    }
+    driver = __get_attribute_value( attrs, "DRIVER" );
+    if ( driver && strlen( driver ) > INI_MAX_PROPERTY_VALUE )
+    {
+        error = ERROR_IM012;
+        goto failed;
+    }
+    file -> input = file_driver_input( attrs );
+    file -> output = calloc( SHRT_MAX + 1, sizeof( SQLWCHAR ));
+    if ( !file -> input || !file -> output || wide_strlen( file -> input ) > SHRT_MAX )
+    {
+        error = ERROR_HY000;
+        goto failed;
+    }
+    return 1;
+failed:
+    __release_conn( attrs );
+    __post_internal_error( &dbc -> error, error, NULL, dbc -> environment -> requested_version );
+    return -1;
+}
+
+static int write_file_section( HINI ini, void *data )
+{
+    struct con_struct *attrs = data;
+    struct con_pair *p;
+    if ( iniObjectSeek( ini, "ODBC" ) == INI_SUCCESS &&
+            iniObjectDelete( ini ) != INI_SUCCESS )
+        return 0;
+    if ( iniObjectInsert( ini, "ODBC" ) != INI_SUCCESS )
+        return 0;
+    for ( p = attrs -> list; p; p = p -> next )
+    {
+        char *key = p -> keyword, *value = p -> attribute;
+        if ( file_control( key ) || !strcasecmp( key, "PWD" ) ||
+                !strcasecmp( key, "PASSWORD" ) || !strcasecmp( key, "DSN" ))
+            continue;
+        if ( !file_text_ok( key ) || !file_text_ok( value ) ||
+                strpbrk( key, "\r\n" ) || strpbrk( value, "\r\n" ) ||
+                strlen( key ) + strlen( value ) + 2 >= INI_MAX_LINE ||
+                iniPropertyInsert( ini, key, value ) != INI_SUCCESS )
+            return 0;
+    }
+    return 1;
+}
+
+static int save_file_result( struct file_request *file, char *driver )
+{
+    struct con_struct attrs;
+    char *result;
+    int ok = 0;
+#ifndef ENABLE_ATOMIC_FILE_DSN
+    HINI ini = NULL;
+#endif
+    if ( file -> length < 0 || file -> length >= SHRT_MAX ||
+            file -> length != wide_strlen( file -> output ))
+        return 0;
+    result = file_convert( 1, file -> output, file -> length );
+    if ( !result )
+        return 0;
+    __parse_connection_string( &attrs, result, SQL_NTS );
+    free( result );
+    if ( !__get_attribute_value( &attrs, "DRIVER" ) && *driver )
+        __append_pair( &attrs, "Driver", driver );
+    if ( !__get_attribute_value( &attrs, "DRIVER" ))
+        goto done;
+#ifdef ENABLE_ATOMIC_FILE_DSN
+    ok = __update_file_dsn( file -> save, write_file_section, &attrs );
+#else
+#ifdef __OS2__
+    if ( iniOpen( &ini, file -> save, "#;", '[', ']', '=', TRUE, 0L ) == INI_SUCCESS )
+#else
+    if ( iniOpen( &ini, file -> save, "#;", '[', ']', '=', TRUE ) == INI_SUCCESS )
+#endif
+    {
+        ok = write_file_section( ini, &attrs ) && iniCommit( ini ) == INI_SUCCESS;
+        iniClose( ini );
+    }
+#endif
+done:
+    __release_conn( &attrs );
+    return ok;
+}
+
+static int finish_file_request( DMHDBC dbc, struct file_request *file, char *driver,
+        SQLRETURN driver_result, SQLWCHAR *out, SQLSMALLINT capacity, SQLSMALLINT *length )
+{
+    int warnings = 0;
+    int n = wide_strlen( file -> output );
+
+    if ( file -> invalid_save )
+    {
+        __post_internal_error_ex( &dbc -> error, (SQLCHAR *) "01S09", 0,
+                (SQLCHAR *) "Invalid SAVEFILE keyword", SUBCLASS_ISO, SUBCLASS_ODBC );
+        warnings = 1;
+    }
+    if ( *file -> save && driver_result == SQL_SUCCESS && !save_file_result( file, driver ))
+    {
+        __post_internal_error_ex( &dbc -> error, (SQLCHAR *) "01S08", 0,
+                (SQLCHAR *) "Error saving file DSN", SUBCLASS_ISO, SUBCLASS_ODBC );
+        warnings = 1;
+    }
+
+    if ( length )
+        *length = file -> length;
+    if ( out && capacity > 0 )
+    {
+        int copied = n < capacity ? n : capacity - 1;
+        if ( copied && copied < n && sizeof( SQLWCHAR ) == 2 &&
+             ( file -> output[copied-1] & 0xfc00 ) == 0xd800 )
+            --copied;
+        memcpy( out, file -> output, copied * sizeof( SQLWCHAR ));
+        out[copied] = 0;
+    }
+    if ( out && n && capacity <= n )
+    {
+        __post_internal_error( &dbc -> error, ERROR_01004, NULL,
+                dbc -> environment -> requested_version );
+        warnings = 1;
+    }
+    return warnings;
+}
+
+static SQLRETURN driver_connect_w( struct file_request *file,
     SQLHDBC            hdbc,
     SQLHWND            hwnd,
     SQLWCHAR            *conn_str_in,
@@ -217,7 +616,10 @@ SQLRETURN SQLDriverConnectW(
 	SQLCHAR local_conn_str_in[ 1024 ];
     SQLRETURN ret_from_connect;
     SQLCHAR s1[ 2048 ];
+    int is_file;
+    SQLRETURN driver_result;
     int warnings = 0;
+    int use_pool;
     CPOOLHEAD *pooh = 0;
 
     /*
@@ -301,7 +703,7 @@ SQLRETURN SQLDriverConnectW(
 
     thread_protect( SQL_HANDLE_DBC, connection );
 
-    if ( len_conn_str_in < 0 && len_conn_str_in != SQL_NTS )
+    if ( (len_conn_str_in < 0 && len_conn_str_in != SQL_NTS) || conn_str_out_max < 0 )
     {
         dm_log_write( __FILE__, 
                 __LINE__, 
@@ -373,7 +775,16 @@ SQLRETURN SQLDriverConnectW(
      * parse the connection string
      */
 
-	if ( driver_completion == SQL_DRIVER_NOPROMPT ) 
+    is_file = prepare_file_request( connection, file, &con_struct,
+            conn_str_in, len_conn_str_in, driver_completion );
+    if ( is_file < 0 )
+        return function_return( SQL_HANDLE_DBC, connection, SQL_ERROR, DEFER_R0 );
+    if ( is_file )
+    {
+        conn_str_in = file -> input;
+        len_conn_str_in = wide_strlen( conn_str_in );
+    }
+    else if ( driver_completion == SQL_DRIVER_NOPROMPT )
 	{
         char *ansi_conn_str_in;
 
@@ -457,9 +868,15 @@ SQLRETURN SQLDriverConnectW(
      * can we find a pooled connection to use here ?
      */
 
+    /* A file name alone cannot identify the current connection settings.
+     * A pool hit would also skip the requested SAVEFILE operation. */
+    use_pool = pooling_enabled &&
+               !__get_attribute_value( &con_struct, "FILEDSN" ) &&
+               !__get_attribute_value( &con_struct, "SAVEFILE" );
+
     connection -> pooled_connection = NULL;
 
-    if ( pooling_enabled ) {
+    if ( use_pool ) {
         char *ansi_conn_str_in;
         int clen;
         int retpool;
@@ -532,7 +949,8 @@ retry:
                         connection -> msg );
             }
 
-            connection -> state = STATE_C4;
+            driver_result = ret_from_connect;
+    connection -> state = STATE_C4;
 
             __release_conn( &con_struct );
 
@@ -608,8 +1026,6 @@ retry:
     /*
      * look for some keywords
      *
-     * TO_DO FILEDSN's
-     *
      * have we got a DRIVER= attribute
      */
 
@@ -681,6 +1097,7 @@ retry:
                     ERROR_IM012, NULL,
                     connection -> environment -> requested_version );
 
+            __release_conn( &con_struct );
             pool_unreserve( pooh );
 
             return function_return( SQL_HANDLE_DBC, connection, SQL_ERROR, DEFER_R0 );
@@ -777,9 +1194,9 @@ retry:
                 hwnd,
                 conn_str_in,
                 len_conn_str_in,
-                conn_str_out,
-                conn_str_out_max,
-                ptr_conn_str_out,
+                is_file ? file -> output : conn_str_out,
+                is_file ? SHRT_MAX : conn_str_out_max,
+                is_file ? &file -> length : ptr_conn_str_out,
                 driver_completion );
 
         if ( ret_from_connect != SQL_SUCCESS )
@@ -902,7 +1319,29 @@ retry:
         char *in_str, *out_str;
         int in_len, len;
 
-        if ( conn_str_in )
+        if ( is_file )
+        {
+            SQLWCHAR *roundtrip;
+            int units = 0;
+            in_str = unicode_to_ansi_alloc( conn_str_in, len_conn_str_in, connection, &in_len );
+            roundtrip = in_str && in_len <= SHRT_MAX ?
+                ansi_to_unicode_alloc( (SQLCHAR *)in_str, in_len, connection, &units ) : NULL;
+            if ( !roundtrip || units != len_conn_str_in ||
+                    memcmp( roundtrip, conn_str_in, units * sizeof( SQLWCHAR )))
+            {
+                free( roundtrip );
+                free( in_str );
+                __post_internal_error( &connection -> error, ERROR_HY000,
+                        "Cannot convert file DSN for the ANSI driver",
+                        connection -> environment -> requested_version );
+                __disconnect_part_one( connection );
+                __disconnect_part_four( connection );
+                return function_return( SQL_HANDLE_DBC, connection, SQL_ERROR, DEFER_R0 );
+            }
+            free( roundtrip );
+            len_conn_str_in = in_len;
+        }
+        else if ( conn_str_in )
         {
             if ( len_conn_str_in == SQL_NTS )
             {
@@ -921,7 +1360,20 @@ retry:
             in_str = NULL;
         }
 
-        if ( conn_str_out && conn_str_out_max > 0 )
+        if ( is_file )
+        {
+            out_str = calloc( SHRT_MAX + 1, 1 );
+            if ( !out_str )
+            {
+                free( in_str );
+                __post_internal_error( &connection -> error, ERROR_HY001, NULL,
+                        connection -> environment -> requested_version );
+                __disconnect_part_one( connection );
+                __disconnect_part_four( connection );
+                return function_return( SQL_HANDLE_DBC, connection, SQL_ERROR, DEFER_R0 );
+            }
+        }
+        else if ( conn_str_out && conn_str_out_max > 0 )
         {
             out_str = malloc( conn_str_out_max + sizeof( SQLWCHAR ) );
         }
@@ -936,8 +1388,8 @@ retry:
                 (SQLCHAR*)in_str,
                 len_conn_str_in,
                 (SQLCHAR*)out_str,
-                conn_str_out_max,
-                ptr_conn_str_out,
+                is_file ? SHRT_MAX : conn_str_out_max,
+                is_file ? &file -> length : ptr_conn_str_out,
                 driver_completion );
 
         if ( in_str )
@@ -949,7 +1401,17 @@ retry:
         {
             if ( SQL_SUCCEEDED( ret_from_connect ))
             {
-                ansi_to_unicode_copy( conn_str_out, out_str, SQL_NTS, connection, NULL );
+                if ( is_file )
+                {
+                    int units;
+                    ansi_to_unicode_copy( file -> output, out_str, SQL_NTS, connection, &units );
+                    if ( file -> length == (int)strlen( out_str ))
+                        file -> length = units;
+                    else
+                        file -> length = SQL_NO_TOTAL;
+                }
+                else
+                    ansi_to_unicode_copy( conn_str_out, out_str, SQL_NTS, connection, NULL );
             }
 
             free( out_str );
@@ -1072,6 +1534,7 @@ retry:
      * we should be connected now
      */
 
+    driver_result = ret_from_connect;
     connection -> state = STATE_C4;
 
     /*
@@ -1101,7 +1564,13 @@ retry:
         return function_return( SQL_HANDLE_DBC, connection, SQL_ERROR, DEFER_R0 );
     }
 
-    if ( log_info.log_flag )
+    if ( is_file )
+    {
+        if ( finish_file_request( connection, file, driver_name, driver_result,
+                    conn_str_out, conn_str_out_max, ptr_conn_str_out ))
+            warnings = 1;
+    }
+    else if ( log_info.log_flag )
     {
         if ( conn_str_out && wide_strlen( conn_str_out ) > 64 )
         {
@@ -1136,10 +1605,34 @@ retry:
         ret_from_connect = SQL_SUCCESS_WITH_INFO;
     }
 
-    if ( pooling_enabled && !add_to_pool( connection, pooh ) )
+    if ( !use_pool )
+    {
+        /* SQLDisconnect also checks the driver's CPTimeout. */
+        connection -> pooling_timeout = 0;
+    }
+    else if ( !add_to_pool( connection, pooh ) )
     {
         pool_unreserve( pooh );
     }
 
     return function_return_nodrv( SQL_HANDLE_DBC, connection, ret_from_connect );
+}
+
+SQLRETURN SQLDriverConnectW(
+    SQLHDBC            hdbc,
+    SQLHWND            hwnd,
+    SQLWCHAR            *conn_str_in,
+    SQLSMALLINT        len_conn_str_in,
+    SQLWCHAR            *conn_str_out,
+    SQLSMALLINT        conn_str_out_max,
+    SQLSMALLINT        *ptr_conn_str_out,
+    SQLUSMALLINT       driver_completion )
+{
+    struct file_request file = { 0 };
+    SQLRETURN rc = driver_connect_w( &file, hdbc, hwnd, conn_str_in, len_conn_str_in,
+            conn_str_out, conn_str_out_max, ptr_conn_str_out, driver_completion );
+
+    free( file.input );
+    free( file.output );
+    return rc;
 }
