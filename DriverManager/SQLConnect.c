@@ -1153,7 +1153,15 @@ int __connect_part_one( DMHDBC connection, char *driver_lib, char *driver_name, 
      * initialize unicode
      */
 
-    if ( !unicode_setup( connection ))
+    ret = unicode_setup( connection );
+    if ( ret < 0 )
+    {
+        __post_internal_error( &connection -> error, ERROR_HY000,
+                "Unsupported ODBC_CLIENT_ENCODING or conversion pair",
+                connection -> environment -> requested_version );
+        return 0;
+    }
+    if ( !ret )
     {
         char txt[ 256 ];
 

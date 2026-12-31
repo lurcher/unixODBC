@@ -755,6 +755,9 @@ SQLWCHAR *ansi_to_unicode_copy( SQLWCHAR * dest, char *src, SQLINTEGER buffer_le
 SQLWCHAR *ansi_to_unicode_alloc( SQLCHAR *str, SQLINTEGER len, DMHDBC connection, int *wlen );
 char *unicode_to_ansi_copy( char* dest, int dest_len, SQLWCHAR *src, SQLINTEGER len, DMHDBC connection, int *clen );
 char *unicode_to_ansi_alloc( SQLWCHAR *str, SQLINTEGER len, DMHDBC connection, int *clen );
+#ifdef HAVE_ICONV
+void __init_client_encoding( void );
+#endif
 int unicode_setup( DMHDBC connection );
 void unicode_shutdown( DMHDBC connection );
 char * __get_return_status( SQLRETURN ret, SQLCHAR *buffer );
