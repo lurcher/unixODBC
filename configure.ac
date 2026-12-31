@@ -399,6 +399,15 @@ AC_TYPE_INTPTR_T
 
 dnl check how time() can be used
 AC_HEADER_TIME
+AC_ARG_ENABLE([atomic-file-dsn],
+    [AS_HELP_STRING([--enable-atomic-file-dsn],
+        [serialize and atomically replace local file DSNs on Linux (default=no)])],
+    [AS_IF([test "x$enableval" = xyes], [
+        AC_CHECK_HEADERS([sys/file.h sys/xattr.h], [], [AC_MSG_ERROR([missing file DSN headers])])
+        AC_CHECK_FUNCS([flock mkstemp listxattr], [], [AC_MSG_ERROR([missing file DSN functions])])
+        AC_DEFINE([ENABLE_ATOMIC_FILE_DSN], [1], [Publish file DSNs using directory locks and rename])
+    ])])
+
 AC_CHECK_HEADERS(sys/time.h)
 
 AC_CHECK_SIZEOF(long, 4)

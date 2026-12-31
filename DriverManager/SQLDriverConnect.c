@@ -681,6 +681,36 @@ SQLRETURN SQLDriverConnectA(
                                 driver_completion );
 }
 
+#ifdef ENABLE_ATOMIC_FILE_DSN
+#include "../odbcinst/atomic_file_dsn.h"
+
+static int replace_odbc_section( HINI ini, void *data )
+{
+    struct con_struct *attrs = data;
+    struct con_pair *pair;
+
+    if ( iniObjectSeek( ini, "ODBC" ) == INI_SUCCESS &&
+            iniObjectDelete( ini ) != INI_SUCCESS )
+        return 0;
+    if ( iniObjectInsert( ini, "ODBC" ) != INI_SUCCESS )
+        return 0;
+    for ( pair = attrs -> list; pair; pair = pair -> next )
+    {
+        char *key = pair -> keyword;
+        char *value = pair -> attribute;
+        if ( !strcasecmp( key, "PWD" ) || !strcasecmp( key, "PASSWORD" ) ||
+             !strcasecmp( key, "SAVEFILE" ) || !strcasecmp( key, "FILEDSN" ) ||
+             !strcasecmp( key, "DSN" ))
+            continue;
+        if ( !value || strlen( key ) + strlen( value ) + 2 >= INI_MAX_LINE ||
+                strpbrk( key, "\r\n" ) || strpbrk( value, "\r\n" ) ||
+                iniPropertyInsert( ini, key, value ) != INI_SUCCESS )
+            return 0;
+    }
+    return 1;
+}
+#endif
+
 SQLRETURN SQLDriverConnect(
     SQLHDBC            hdbc,
     SQLHWND            hwnd,
@@ -1901,6 +1931,26 @@ retry:
      * write the connection string out to a file
      */
 
+#ifdef ENABLE_ATOMIC_FILE_DSN
+    if ( tsavefile )
+    {
+        if ( SQL_SUCCEEDED( ret_from_connect ))
+        {
+            __parse_connection_string_ex( &con_struct,
+                    (char*)conn_str_out, conn_str_out_max, 0 );
+
+            if ( !__get_attribute_value( &con_struct, "DRIVER" ))
+                __append_pair( &con_struct, "Driver", driver_name );
+            if ( !__update_file_dsn( savefile, replace_odbc_section, &con_struct ))
+            {
+                __post_internal_error_ex( &connection -> error, (SQLCHAR *) "01S08", 0,
+                        (SQLCHAR *) "Error saving file DSN", SUBCLASS_ISO, SUBCLASS_ODBC );
+                warnings = 1;
+            }
+            __release_conn( &con_struct );
+        }
+    }
+#else
     if ( tsavefile )
     {
         if ( SQL_SUCCEEDED( ret_from_connect ))
@@ -1964,6 +2014,7 @@ retry:
             __release_conn( &con_struct );
         }
     }
+#endif
 
     if ( warnings && ret_from_connect == SQL_SUCCESS )
     {
